@@ -37,3 +37,9 @@ fleet.patches.show_standard_status_after_invoice_approval
 fleet.patches.show_advance_payment_checkbox
 
 fleet.patches.add_advance_outstanding_summary
+
+fleet.patches.add_item_additional_charge_checkbox
+
+fleet.patches.remove_legacy_vehicle_item_dates
+
+fleet.patches.add_invoice_pdf_notifications

@@ -1,0 +1,60 @@
+[
+ {
+  "doctype": "Notification",
+  "name": "Fleet Invoice Pending Approval PDF",
+  "enabled": 1,
+  "channel": "Email",
+  "document_type": "Sales Invoice",
+  "event": "Value Change",
+  "value_changed": "custom_billing_review_status",
+  "subject": "Invoice {{ doc.name }} for approval",
+  "message": "Dear {{ doc.customer_name }},<br><br>Please review the attached invoice {{ doc.name }}. Your approval is requested.<br><br>Thank you.",
+  "condition": "doc.custom_enable_notification and doc.custom_notification_for_pending_approval_ and doc.custom_billing_review_status == 'Pending Customer Approval' and doc.docstatus == 0",
+  "attach_print": 1,
+  "print_format": "Local and CB",
+  "send_system_notification": 0,
+  "recipients": [
+   {
+    "receiver_by_document_field": "custom_custom_email_1",
+    "condition": "doc.custom_custom_email_1"
+   },
+   {
+    "receiver_by_document_field": "custom_custom_email_2",
+    "condition": "doc.custom_custom_email_2"
+   },
+   {
+    "receiver_by_document_field": "custom_custom_email_3",
+    "condition": "doc.custom_custom_email_3"
+   }
+  ]
+ },
+ {
+  "doctype": "Notification",
+  "name": "Fleet Final Invoice PDF",
+  "enabled": 1,
+  "channel": "Email",
+  "document_type": "Sales Invoice",
+  "event": "Value Change",
+  "value_changed": "custom_billing_review_status",
+  "subject": "Final invoice {{ doc.name }}",
+  "message": "Dear {{ doc.customer_name }},<br><br>Please find your approved invoice {{ doc.name }} attached.<br><br>Thank you.",
+  "condition": "doc.custom_enable_notification and doc.custom_notification_send_for_final_invoice and doc.custom_billing_review_status == 'Approved' and doc.docstatus == 1",
+  "attach_print": 1,
+  "print_format": "Local and CB",
+  "send_system_notification": 0,
+  "recipients": [
+   {
+    "receiver_by_document_field": "custom_custom_email_1",
+    "condition": "doc.custom_custom_email_1"
+   },
+   {
+    "receiver_by_document_field": "custom_custom_email_2",
+    "condition": "doc.custom_custom_email_2"
+   },
+   {
+    "receiver_by_document_field": "custom_custom_email_3",
+    "condition": "doc.custom_custom_email_3"
+   }
+  ]
+ }
+]

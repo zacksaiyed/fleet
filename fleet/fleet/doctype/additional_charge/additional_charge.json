@@ -17,7 +17,7 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Charge Item",
-   "link_filters": "[[\"Item\", \"custom_item_type\", \"=\", \"Additional Charge\"], [\"Item\", \"disabled\", \"=\", 0]]",
+   "link_filters": "[[\"Item\", \"custom_is_additional_charge\", \"=\", 1], [\"Item\", \"disabled\", \"=\", 0]]",
    "options": "Item"
   },
   {

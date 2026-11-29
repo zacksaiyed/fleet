@@ -3,6 +3,7 @@
 
 frappe.ui.form.on("Vehicle Activities", {
 	refresh(frm) {
+		frm.trigger("show_imported_activities");
 		if (frm.doc.customer) {
 			frm.add_custom_button(__("Download GPS Activity Sheet"), () => {
 				const customer = encodeURIComponent(frm.doc.customer);
@@ -29,6 +30,33 @@ frappe.ui.form.on("Vehicle Activities", {
 	},
 	customer(frm) {
 		frm.refresh();
+	},
+	show_imported_activities(frm) {
+		if (frm.is_new()) return;
+		frappe.call({
+			method: "frappe.client.get_list",
+			args: {
+				doctype: "Vehicle Activity Details",
+				filters: { vehicle_activity: frm.doc.name },
+				fields: ["name", "vehicle", "item", "last_activity_date"],
+				order_by: "vehicle asc, item asc",
+				limit_page_length: 0
+			},
+			callback(r) {
+				const rows = r.message || [];
+				const escape = frappe.utils.escape_html;
+				const body = rows.map(row => `<tr>
+					<td><a href="/app/vehicle-activity-details/${encodeURIComponent(row.name)}">${escape(row.vehicle || "")}</a></td>
+					<td>${escape(row.item || "")}</td>
+					<td>${escape(frappe.datetime.str_to_user(row.last_activity_date))}</td>
+				</tr>`).join("");
+				frm.get_field("imported_activities").$wrapper.html(rows.length
+					? `<div class="table-responsive"><table class="table table-bordered">
+						<thead><tr><th>${__("Vehicle")}</th><th>${__("GPS Item")}</th><th>${__("Last Activity Date")}</th></tr></thead>
+						<tbody>${body}</tbody></table></div>`
+					: `<p class="text-muted">${__("No GPS activities imported yet.")}</p>`);
+			}
+		});
 	},
 	upload_file(frm) {
 		if (frm.doc.upload_file && frm.is_dirty()) {

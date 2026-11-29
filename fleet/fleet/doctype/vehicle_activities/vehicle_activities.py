@@ -271,7 +271,20 @@ class VehicleActivities(Document):
 			limit=1
 		)
 
+		manual_installation_date = None
 		if not installations:
+			vehicle_items = frappe.get_all(
+				"Vehicle Item",
+				filters={"parent": vehicle, "item": item, "status": "Installed"},
+				fields=["date_of_installation", "date"],
+			)
+			manual_dates = [
+				self._parse_date(row.date_of_installation or row.date)
+				for row in vehicle_items if row.date_of_installation or row.date
+			]
+			manual_installation_date = min(manual_dates) if manual_dates else None
+
+		if not installations and not manual_installation_date:
 			return self._row_error(
 				f"Item {item} was never installed on vehicle {vehicle}.",
 				meta,
@@ -279,7 +292,7 @@ class VehicleActivities(Document):
 				item=item,
 			)
 
-		first_install_date = installations[0].event_date
+		first_install_date = installations[0].event_date if installations else manual_installation_date
 		if activity_date < first_install_date:
 			return self._row_error(
 				f"Activity date {raw_activity_date} is before the installation date {first_install_date} of item {item} on vehicle {vehicle}.",
@@ -301,14 +314,14 @@ class VehicleActivities(Document):
 			limit=1
 		)
 
-		if not gps_logs:
+		if not gps_logs and not manual_installation_date:
 			return self._row_error(
 				f"Item {item} was not installed on vehicle {vehicle} on or before {raw_activity_date}.",
 				meta,
 				vehicle=vehicle,
 				item=item,
 			)
-		elif gps_logs[0].event_type == "Removed":
+		elif gps_logs and gps_logs[0].event_type == "Removed":
 			return self._row_error(
 				f"Item {item} was removed from vehicle {vehicle} on or before {raw_activity_date}.",
 				meta,

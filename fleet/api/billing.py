@@ -2077,6 +2077,7 @@ def _update_subscription_billed_status(vehicle_name: str):
     vehicle = frappe.get_doc("Vehicle", vehicle_name)
     target_date = vehicle.get("custom_last_billed_upto_date")
     intervals = _get_subscription_intervals(vehicle, paid_only=True)
+    paid_advance_periods = get_annual_advance_coverage(vehicle, paid_only=True)
     for row in vehicle.get("custom_vehicle_item", []):
         is_gps = frappe.db.get_value("Item", row.item, "custom_item_type") == "GPS Device"
         installation_date = row.get("date_of_installation") or row.date
@@ -2085,9 +2086,14 @@ def _update_subscription_billed_status(vehicle_name: str):
             is_gps and target_date and installation_date
             and getdate(installation_date) <= getdate(target_date)
         ):
+            coverage_start = getdate(installation_date)
+            for period in paid_advance_periods:
+                if getdate(period.start_date) <= getdate(target_date) <= getdate(period.end_date):
+                    coverage_start = max(coverage_start, getdate(period.start_date))
+                    break
             covered = _subscription_period_is_covered(
                 intervals.get((row.item or "").strip(), []),
-                getdate(installation_date), getdate(target_date),
+                coverage_start, getdate(target_date),
             )
         frappe.db.set_value(
             "Vehicle Item", row.name, "subscription_billed", int(covered), update_modified=False

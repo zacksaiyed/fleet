@@ -1909,7 +1909,7 @@ function setup_additional_charges_query(frm) {
 	frm.set_query('charge_item', 'custom_additional_charges', function() {
 		return {
 			filters: {
-				custom_item_type: 'Additional Charge',
+				custom_is_additional_charge: 1,
 				disabled: 0
 			}
 		};

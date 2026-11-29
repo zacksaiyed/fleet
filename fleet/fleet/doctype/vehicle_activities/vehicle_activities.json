@@ -10,7 +10,9 @@
   "billing_month",
   "upload_file",
   "section_break_pebg",
-  "vehicle_activity_error_details"
+  "vehicle_activity_error_details",
+  "imported_activities_section",
+  "imported_activities"
  ],
  "fields": [
   {
@@ -45,6 +47,15 @@
    "fieldtype": "Table",
    "label": "Vehicle Activity Error Details",
    "options": "Vehicle Activity Error Details"
+  },
+  {
+   "fieldname": "imported_activities_section",
+   "fieldtype": "Section Break",
+   "label": "Imported GPS Activities"
+  },
+  {
+   "fieldname": "imported_activities",
+   "fieldtype": "HTML"
   }
  ],
  "grid_page_length": 50,

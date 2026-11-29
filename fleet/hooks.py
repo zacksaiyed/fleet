@@ -389,6 +389,9 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Notification", "filters": [
+        ["name", "in", ["Fleet Invoice Pending Approval PDF", "Fleet Final Invoice PDF"]]
+    ]},
     {"dt": "Warehouse Type"},
     {"dt": "Workflow State", "filters": [
         ["name", "in", [
