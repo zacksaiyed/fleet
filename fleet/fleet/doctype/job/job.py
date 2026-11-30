@@ -1877,7 +1877,7 @@ def job_action(job, action, comment=None, comment_field=None, hold_until_date=No
 		msg = "Job reopened to Pending."
 
 	elif action in ("complete", "complete_direct"):
-		allowed_statuses = ("In Progress", "In Review") if action == "complete_direct" else ("In Review",)
+		allowed_statuses = ("Pending", "In Progress", "In Review") if action == "complete_direct" else ("In Review",)
 		if doc.status not in allowed_statuses:
 			frappe.throw("Job must be {0} to Complete.".format(" or ".join(allowed_statuses)))
 		if not is_support:

@@ -660,7 +660,7 @@ frappe.ui.form.on("Job", {
 
 		// SUPPORT TEAM ONLY
 		if (is_support) {
-			if (["In Progress", "In Review"].includes(status)) {
+			if (["Pending", "In Progress", "In Review"].includes(status)) {
 				frm.add_custom_button(__("Complete"), () => {
 					if (frm.is_dirty()) {
 						frappe.msgprint(__("Save your changes before completing this job."));
