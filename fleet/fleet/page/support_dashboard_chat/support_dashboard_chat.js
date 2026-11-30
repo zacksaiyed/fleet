@@ -966,8 +966,11 @@ class SupportDashboardChat {
 		}
 
 		.sd-root {
-			display: flex; flex-direction: column;
+			display: grid;
+			grid-template-rows: repeat(2, minmax(0, 1fr));
 			height: calc(100vh - 86px);
+			height: calc(100dvh - 86px);
+			flex: none;
 			min-height: 0;
 			background: var(--bg-color);
 			border-radius: 8px; overflow: hidden;
@@ -977,7 +980,10 @@ class SupportDashboardChat {
 			padding: 8px 10px 6px;
 			background: var(--fg-color);
 			border-bottom: 1px solid var(--border-color);
-			flex-shrink: 0;
+			flex: 1 1 0;
+			min-height: 0;
+			overflow-y: auto;
+			box-sizing: border-box;
 		}
 		.sd-tech-list {
 			display: flex; flex-wrap: wrap; gap: 6px;
@@ -1054,10 +1060,10 @@ class SupportDashboardChat {
 		}
 		.sd-hidden { display: none !important; }
 
-		.sd-body { display: flex; flex: 1; overflow: hidden; }
+		.sd-body { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; }
 
 		.sd-jobs-panel {
-			width: 400px; flex-shrink: 0; display: flex; flex-direction: column;
+			width: 400px; min-height: 0; flex-shrink: 0; display: flex; flex-direction: column;
 			border-right: 1px solid var(--border-color); background: var(--fg-color);
 		}
 		.sd-jobs-header {
@@ -1190,7 +1196,7 @@ class SupportDashboardChat {
 			padding: 0 6px; flex-shrink: 0;
 		}
 
-		.sd-chat-panel { flex: 1; display: flex; flex-direction: column; background: var(--bg-color); overflow: hidden; }
+		.sd-chat-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg-color); overflow: hidden; }
 		.sd-chat-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 12px; color: var(--text-muted); }
 		.sd-chat-empty h3 { font-size: 16px; font-weight: 600; color: var(--text-color); margin: 0; }
 		.sd-chat-empty p  { font-size: 13px; margin: 0; }
@@ -1212,7 +1218,7 @@ class SupportDashboardChat {
 		}
 		.sd-open-job-btn:hover { border-color: var(--primary); color: var(--primary); }
 
-		.sd-messages-wrap { flex: 1; overflow-y: auto; padding: 16px 18px; }
+		.sd-messages-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; }
 		.sd-messages-wrap::-webkit-scrollbar { width: 4px; }
 		.sd-messages-wrap::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 2px; }
 		.sd-messages-list { display: flex; flex-direction: column; gap: 12px; }
@@ -1366,7 +1372,6 @@ class SupportDashboardChat {
 		.sd-no-tech { font-size: 13px; color: var(--text-muted); padding: 12px; }
 
 		@media (max-width: 900px) {
-			.sd-root { height: auto; min-height: calc(100vh - 86px); }
 			.sd-body { flex-direction: column; }
 			.sd-jobs-panel { width: 100%; max-height: 260px; border-right: none; border-bottom: 1px solid var(--border-color); }
 			.sd-tech-card { flex: 0 0 160px; width: 160px; }
