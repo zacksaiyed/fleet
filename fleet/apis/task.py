@@ -605,7 +605,7 @@ def get_my_tasks(
 
             "subject": row.subject,
 
-            "description": _strip_html(row.description),
+            "description": row.description,
 
             "customer": row.customer,
 
