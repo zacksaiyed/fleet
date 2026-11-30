@@ -471,6 +471,8 @@ def get_my_tasks(
 
         "t.subject AS subject",
 
+        "t.description AS description",
+
         "t.status AS status",
 
         "t.creation AS creation",
@@ -602,6 +604,8 @@ def get_my_tasks(
             "name": row.name,
 
             "subject": row.subject,
+
+            "description": _strip_html(row.description),
 
             "customer": row.customer,
 
