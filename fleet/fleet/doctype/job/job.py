@@ -1535,13 +1535,19 @@ class Job(Document):
 				"attached_to_name":    vehicle_number,
 			}):
 				continue
-			frappe.get_doc({
-				"doctype":             "File",
-				"file_url":            row.image,
-				"attached_to_doctype": "Vehicle",
-				"attached_to_name":    vehicle_number,
-				"is_private":          0,
-			}).insert(ignore_permissions=True)
+			try:
+				frappe.get_doc({
+					"doctype":             "File",
+					"file_url":            row.image,
+					"attached_to_doctype": "Vehicle",
+					"attached_to_name":    vehicle_number,
+					"is_private":          0,
+				}).insert(ignore_permissions=True)
+			except FileNotFoundError:
+				frappe.logger("fleet").warning(
+					"Skipping missing image %s while attaching Job %s images to Vehicle %s",
+					row.image, self.name, vehicle_number,
+				)
 
 
 # Item search by warehouse
