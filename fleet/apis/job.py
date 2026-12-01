@@ -1224,6 +1224,8 @@ def list_jobs(
 
         "chip_counts": {
 
+            "ALL": frappe.db.count("Job"),
+
             "Open": counts["Pending"],
 
             "Accepted": counts["In Review"],
