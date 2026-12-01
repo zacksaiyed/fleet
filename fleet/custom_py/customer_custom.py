@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import flt, now_datetime, today
+from frappe.utils import flt, now_datetime, today,getdate
 
 def validate_customer(doc, method=None):
 
@@ -222,10 +222,18 @@ def validate_customer(doc, method=None):
             doc.custom_conversion_approved_on = now_datetime()
 
 
+
+WHITE_COMPANY = "Track and Trace Zambia Limited"
+BLACK_COMPANY = "Track and Trace Zambia LTD (Black)"
+
+
 def validate_customer(doc, method=None):
-    if doc.custom_customer_classification == "White":
-        doc.custom_vat_applicable = 1
-    elif doc.custom_customer_classification == "Black":
+    if doc.custom_customer_classification == WHITE_COMPANY:
+        if not doc.custom_conversion_effective_date or getdate(doc.custom_conversion_effective_date) <= getdate(today()):
+            doc.custom_vat_applicable = 1
+        else:
+            doc.custom_vat_applicable = 0
+    elif doc.custom_customer_classification == BLACK_COMPANY:
         doc.custom_vat_applicable = 0
 
     if not doc.is_new() and doc.has_value_changed("custom_customer_classification"):
@@ -236,3 +244,118 @@ def validate_customer(doc, method=None):
             doc.custom_previous_classification = old_val
             doc.custom_conversion_approved_by = frappe.session.user
             doc.custom_conversion_approved_on = now_datetime()
+
+
+def activate_effective_white_customers():
+    customers = frappe.get_all(
+        "Customer",
+        filters={
+            "custom_customer_classification": WHITE_COMPANY,
+            "custom_vat_applicable": 0,
+            "custom_conversion_effective_date": ["<=", today()],
+        },
+        pluck="name",
+    )
+    for cust_name in customers:
+        frappe.db.set_value("Customer", cust_name, "custom_vat_applicable", 1)
+
+
+def sync_vat_on_effective_date():
+    customers = frappe.get_all(
+        "Customer",
+        filters={
+            "custom_vat_applicable": 0,
+            "custom_conversion_effective_date": ["is", "set"],
+        },
+        fields=["name", "custom_customer_classification", "custom_conversion_effective_date"],
+    )
+
+    current_date = getdate(today())
+    for cust in customers:
+        if getdate(cust.custom_conversion_effective_date) <= current_date:
+            updates = {"custom_vat_applicable": 1}
+            if cust.custom_customer_classification != WHITE_COMPANY:
+                updates["custom_customer_classification"] = WHITE_COMPANY
+                updates["custom_previous_classification"] = cust.custom_customer_classification or BLACK_COMPANY
+                updates["custom_conversion_approved_on"] = now_datetime()
+
+            frappe.db.set_value("Customer", cust.name, updates)
+
+def sync_vat_on_effective_date():
+    customers = frappe.get_all(
+        "Customer",
+        filters={
+            "custom_vat_applicable": 0,
+            "custom_conversion_effective_date": ["is", "set"],
+        },
+        fields=["name", "custom_customer_classification", "custom_conversion_effective_date"],
+    )
+
+    current_date = getdate(today())
+    for cust in customers:
+        if getdate(cust.custom_conversion_effective_date) <= current_date:
+            updates = {"custom_vat_applicable": 1}
+            if cust.custom_customer_classification != "White":
+                updates["custom_customer_classification"] = "White"
+                updates["custom_previous_classification"] = cust.custom_customer_classification or "Black"
+                updates["custom_conversion_approved_on"] = now_datetime()
+
+            frappe.db.set_value("Customer", cust.name, updates)
+
+
+
+WHITE_COMPANY = "Track and Trace Zambia Limited"
+BLACK_COMPANY = "Track and Trace Zambia LTD (Black)"
+
+
+def validate_customer(doc, method=None):
+    # 1. Two-way sync between custom_billing_company and custom_customer_classification
+    if doc.is_new():
+        if doc.custom_billing_company == WHITE_COMPANY:
+            doc.custom_customer_classification = WHITE_COMPANY
+        elif doc.custom_billing_company == BLACK_COMPANY:
+            doc.custom_customer_classification = BLACK_COMPANY
+        elif doc.custom_customer_classification == WHITE_COMPANY:
+            doc.custom_billing_company = WHITE_COMPANY
+        else:
+            doc.custom_customer_classification = BLACK_COMPANY
+            doc.custom_billing_company = BLACK_COMPANY
+    else:
+        comp_changed = doc.has_value_changed("custom_billing_company")
+        class_changed = doc.has_value_changed("custom_customer_classification")
+
+        if comp_changed and not class_changed:
+            if doc.custom_billing_company == WHITE_COMPANY:
+                doc.custom_customer_classification = WHITE_COMPANY
+            elif doc.custom_billing_company == BLACK_COMPANY:
+                doc.custom_customer_classification = BLACK_COMPANY
+        elif class_changed and not comp_changed:
+            if doc.custom_customer_classification == WHITE_COMPANY:
+                doc.custom_billing_company = WHITE_COMPANY
+            elif doc.custom_customer_classification == BLACK_COMPANY:
+                doc.custom_billing_company = BLACK_COMPANY
+        else:
+            if doc.custom_customer_classification == WHITE_COMPANY:
+                doc.custom_billing_company = WHITE_COMPANY
+            elif doc.custom_customer_classification == BLACK_COMPANY:
+                doc.custom_billing_company = BLACK_COMPANY
+
+    # 2. Vat Applicable ko sync karein
+    if doc.custom_customer_classification == WHITE_COMPANY:
+        doc.custom_vat_applicable = 1
+    else:
+        doc.custom_vat_applicable = 0
+
+    # 3. Classification change hone par Audit fields auto-fill karein
+    if not doc.is_new() and doc.has_value_changed("custom_customer_classification"):
+        old_doc = doc.get_doc_before_save()
+        old_val = old_doc.custom_customer_classification if old_doc else ""
+
+        if old_val and old_val != doc.custom_customer_classification:
+            doc.custom_previous_classification = old_val
+            doc.custom_conversion_approved_by = frappe.session.user
+            doc.custom_conversion_approved_on = now_datetime()
+ 
+
+# def validate_customer(doc, method=None):
+#     sync_company_and_classification(doc)
