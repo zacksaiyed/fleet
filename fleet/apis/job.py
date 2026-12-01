@@ -1075,21 +1075,23 @@ def _payload(job):
 @frappe.whitelist(methods=["GET", "POST"])
 def list_jobs(
 
-    status=None,
+    status: str | None = None,
 
-    task=None,
+    task: str | None = None,
 
-    txt=None,
+    txt: str | None = None,
 
-    page_length=20,
+    page_length: int = 20,
 
-    start=0,
+    start: int = 0,
 
-    filters=None,
+    filters: str | dict | list | None = None,
 
-    sort_by="creation",
+    sort_by: str = "creation",
 
-    sort_order="desc"
+    sort_order: str = "desc",
+
+    search: str | None = None
 
 ):
 
@@ -1111,6 +1113,10 @@ def list_jobs(
 
     txt = (_arg("txt", txt) or "").strip()
 
+    search = _arg("search", search)
+    if search is not None:
+        txt = search.strip()
+
     filters = _arg("filters", filters)
 
     sort_by = _arg("sort_by", sort_by)
@@ -1128,7 +1134,7 @@ def list_jobs(
     parsed = json.loads(filters) if isinstance(filters, str) else filters
     conditions = apply_screen_filters("Job", parsed) if isinstance(parsed, dict) else parse_filters("Job", filters)
 
-    if status:
+    if status and status.strip().lower() != "all":
 
         conditions.append(["status", "=", status])
 
@@ -1157,6 +1163,8 @@ def list_jobs(
         for s in statuses
 
     }
+
+    counts["All"] = frappe.db.count("Job")
 
     or_filters = []
 
@@ -1224,7 +1232,7 @@ def list_jobs(
 
         "chip_counts": {
 
-            "All": frappe.db.count("Job"),
+            "All": counts["All"],
 
             "Open": counts["Pending"],
 
