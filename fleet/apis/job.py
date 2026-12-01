@@ -1042,6 +1042,11 @@ def _payload(job):
         "model": job.model,
         "color": job.color,
         "done_comment": job.get("done_comment"),
+        "image_comment": (
+            job.job_images[0].get("comment") or ""
+            if job.get("job_images")
+            else ""
+        ),
         "hold_comment": job.get("hold_comment"),
         "completion_comment": job.get("completion_comment"),
 
