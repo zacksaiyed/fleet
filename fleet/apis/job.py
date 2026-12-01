@@ -1140,7 +1140,7 @@ def list_jobs(
 
         "Job", sort_by, sort_order, default="creation"
 
-    )
+    ).replace("`", "")
 
     statuses = [
 
