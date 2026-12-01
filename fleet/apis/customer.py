@@ -660,7 +660,11 @@ def create_customer(
 
     last_name = None,
 
-    customer_group = None
+    customer_group = None,
+
+    alternate_email_id: str | None = None,
+
+    alternate_mobile_no: str | None = None
 
 ):
 
@@ -730,9 +734,15 @@ def create_customer(
 
     customer_type = required(get_value("customer_type",customer_type),"Customer Type")
 
-    customer_group = get_value("customer_group",customer_group),"Customer Group"
+    customer_group = get_value("customer_group", customer_group)
+
+    alternate_email_id = str(get_value("alternate_email_id", alternate_email_id) or "").strip()
+    alternate_mobile_no = str(get_value("alternate_mobile_no", alternate_mobile_no) or "").strip()
 
     validate_email_address(email_id, throw=True)
+
+    if alternate_email_id:
+        validate_email_address(alternate_email_id, throw=True)
 
     customer_name = customer_name
 
@@ -769,6 +779,13 @@ def create_customer(
             last_name
 
         )
+
+        if alternate_email_id and alternate_email_id.lower() != email_id.lower():
+            contact.append("email_ids", {"email_id": alternate_email_id, "is_primary": 0})
+        if alternate_mobile_no and alternate_mobile_no != mobile_no:
+            contact.append("phone_nos", {"phone": alternate_mobile_no, "is_primary_mobile_no": 0})
+        if alternate_email_id or alternate_mobile_no:
+            contact.save(ignore_permissions=True)
 
         address = create_address(
 
