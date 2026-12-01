@@ -988,7 +988,7 @@ def _set_images(job, rows):
 
 def _payload(job):
 
-    # site = get_url().rstrip('/')
+    site = get_url().rstrip('/')
     vehicle_items = []
 
     if job.vehicle_number and frappe.db.exists("Vehicle", job.vehicle_number):
@@ -1058,12 +1058,9 @@ def _payload(job):
         "job_images": [
             dict(
                 name=r.name,
+                idx=r.idx,
                 image=r.image,
-                # image_url=(
-                #     site + r.image
-                #     if r.image and r.image.startswith("/")
-                #     else r.image
-                # ),
+                image_url=site + r.image if r.image and r.image.startswith("/") else r.image,
                 comment=r.get("comment") or ""
             )
             for r in job.get("job_images") or []
@@ -1227,6 +1224,31 @@ def list_jobs(
     has_more = len(rows) > page_length
 
     jobs = rows[:page_length]
+
+    jobs_by_name = {job.name: job for job in jobs}
+    for job in jobs:
+        job["job_images"] = []
+
+    if jobs:
+        images = frappe.get_all(
+            "Job Image",
+            filters={
+                "parent": ["in", list(jobs_by_name)],
+                "parenttype": "Job",
+                "parentfield": "job_images",
+            },
+            fields=["name", "parent", "idx", "image", "comment"],
+            order_by="parent asc, idx asc",
+        )
+        site = get_url().rstrip('/')
+        for image in images:
+            jobs_by_name[image.parent]["job_images"].append({
+                "name": image.name,
+                "idx": image.idx,
+                "image": image.image,
+                "image_url": site + image.image if image.image and image.image.startswith("/") else image.image,
+                "comment": image.comment or "",
+            })
 
     return {
 
