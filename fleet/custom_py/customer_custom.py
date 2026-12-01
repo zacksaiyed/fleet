@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import flt, now_datetime, today
+from frappe.utils import flt, now_datetime, today,getdate
 
 def validate_customer(doc, method=None):
 

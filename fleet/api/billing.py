@@ -2638,6 +2638,7 @@ def sync_additional_charges(doc, method=None):
     doc.items = [d for d in doc.items if not d.get("custom_is_additional_charge")]
 
     default_cost_center = frappe.get_cached_value("Company", doc.company, "cost_center")
+    default_income_account = frappe.get_cached_value("Company", doc.company, "default_income_account")
 
     for idx, row in enumerate(doc.get("custom_additional_charges") or [], start=1):
         if not row.charge_item:
@@ -2654,10 +2655,10 @@ def sync_additional_charges(doc, method=None):
             as_dict=True
         ) or {}
 
-        income_account = frappe.db.get_value(
-            "Item Default",
-            {"parent": row.charge_item, "company": doc.company},
-            "income_account"
+        income_account = (
+            row.get("income_account")
+            or frappe.db.get_value("Item Default", {"parent": row.charge_item, "company": doc.company}, "income_account")
+            or default_income_account
         )
         if not income_account:
             frappe.throw(
