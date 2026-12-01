@@ -761,11 +761,40 @@ def generate_customer_invoice(customer_id, from_date=None, to_date=None, vehicle
             
         for item_data in group["items"]:
             inv.append("items", item_data)
-            
+
         inv.set_missing_values()
-        
-        c_name = company_name or inv.company
+
+        WHITE_COMPANY = "Track and Trace Zambia Limited"
+        BLACK_COMPANY = "Track and Trace Zambia LTD (Black)"
+
+        cust_info = frappe.db.get_value(
+            "Customer",
+            group["customer"],
+            ["custom_customer_classification", "custom_conversion_effective_date", "custom_vat_applicable"],
+            as_dict=True,
+        )
+        # check_date = inv.custom_billing_start_date or inv.posting_date
+        # check_date = inv.posting_date
+        # is_effective_white = False
+        # if cust_info and cust_info.custom_customer_classification == "White":
+        #     eff_date = cust_info.custom_conversion_effective_date
+        #     if not eff_date or getdate(check_date) >= getdate(eff_date):
+        #         is_effective_white = True
+        #         if not cust_info.custom_vat_applicable:
+        #             frappe.db.set_value("Customer", group["customer"], "custom_vat_applicable", 1)
+        check_date = inv.posting_date
+        is_effective_white = False
+        if cust_info and cust_info.custom_customer_classification == WHITE_COMPANY:
+            eff_date = cust_info.custom_conversion_effective_date
+            if not eff_date or getdate(check_date) >= getdate(eff_date):
+                is_effective_white = True
+                if not cust_info.custom_vat_applicable:
+                    frappe.db.set_value("Customer", group["customer"], "custom_vat_applicable", 1)
+
+        c_name = WHITE_COMPANY if is_effective_white else BLACK_COMPANY
+        inv.company = c_name
         target_currency = inv.currency
+
         debit_to = None
         party_account = frappe.db.sql("""
             SELECT account FROM `tabParty Account`
@@ -775,14 +804,29 @@ def generate_customer_invoice(customer_id, from_date=None, to_date=None, vehicle
         if party_account:
             debit_to = party_account[0][0]
         else:
-            debit_to = frappe.db.get_value("Account", {"company": c_name, "account_type": "Receivable", "account_currency": target_currency}, "name")
+            debit_to = frappe.db.get_value(
+                "Account",
+                {"company": c_name, "account_type": "Receivable", "account_currency": target_currency, "is_group": 0},
+                "name",
+            )
         if not debit_to:
             debit_to = frappe.db.get_value("Company", c_name, "default_receivable_account")
         if debit_to:
             inv.debit_to = debit_to
-        
+
+        default_income = frappe.db.get_value("Company", c_name, "default_income_account")
+        default_expense = frappe.db.get_value("Company", c_name, "default_expense_account")
+        default_cc = frappe.db.get_value("Company", c_name, "cost_center")
+
         for idx, item in enumerate(inv.items, 1):
             item.idx = idx
+            item_income = frappe.db.get_value("Item Default", {"parent": item.item_code, "company": c_name}, "income_account")
+            item_expense = frappe.db.get_value("Item Default", {"parent": item.item_code, "company": c_name}, "expense_account")
+            item.income_account = item_income or default_income
+            item.expense_account = item_expense or default_expense
+            item.cost_center = default_cc
+
+
             if item.custom_final_rate is not None:
                 if item.custom_billing_decision == "Waived" or item.custom_final_rate == 0.0:
                     item.price_list_rate = 0.0
@@ -792,22 +836,74 @@ def generate_customer_invoice(customer_id, from_date=None, to_date=None, vehicle
                     item.price_list_rate = item.custom_final_rate
                 item.rate = item.custom_final_rate
                 item.amount = item.custom_final_rate * item.qty
-                
-        v_cust_doc = customer_map.get(group["customer"])
-        vat_account = frappe.db.get_value("Company", company_name, "custom_vat_account")
-        
-        if v_cust_doc and v_cust_doc.custom_vat_applicable:
-            default_tax_rate = frappe.db.get_single_value("Fleet Billing Settings", "default_vat_rate") or 0.0
-            final_account_head = vat_account if vat_account else "TDS - S"
-            
+
+        inv.taxes = []
+        if is_effective_white:
+            inv.is_taxed_invoice = 1
+            vat_account = frappe.db.get_value("Company", c_name, "custom_vat_account")
+            if not vat_account:
+                vat_account = frappe.db.get_value("Account", {"company": c_name, "account_type": "Tax", "is_group": 0}, "name")
+            default_tax_rate = frappe.db.get_single_value("Fleet Billing Settings", "default_vat_rate") or 16.0
+
             inv.append("taxes", {
                 "charge_type": "On Net Total",
-                "account_head": final_account_head,
+                "account_head": vat_account,
                 "rate": default_tax_rate,
-                "description": "Tax Deduction"
+                "description": "VAT"
             })
-            
+        else:
+            inv.is_taxed_invoice = 0
+
         inv.calculate_taxes_and_totals()
+            
+        # inv.set_missing_values()
+        
+        # c_name = company_name or inv.company
+        # target_currency = inv.currency
+        # debit_to = None
+        # party_account = frappe.db.sql("""
+        #     SELECT account FROM `tabParty Account`
+        #     WHERE parent = %s AND parenttype = 'Customer' AND company = %s
+        #     AND EXISTS (SELECT name FROM `tabAccount` WHERE name = `tabParty Account`.account AND account_currency = %s)
+        # """, (group["customer"], c_name, target_currency))
+        # if party_account:
+        #     debit_to = party_account[0][0]
+        # else:
+        #     debit_to = frappe.db.get_value("Account", {"company": c_name, "account_type": "Receivable", "account_currency": target_currency}, "name")
+        # if not debit_to:
+        #     debit_to = frappe.db.get_value("Company", c_name, "default_receivable_account")
+        # if debit_to:
+        #     inv.debit_to = debit_to
+        
+        # for idx, item in enumerate(inv.items, 1):
+        #     item.idx = idx
+        #     if item.custom_final_rate is not None:
+        #         if item.custom_billing_decision == "Waived" or item.custom_final_rate == 0.0:
+        #             item.price_list_rate = 0.0
+        #         elif item.custom_original_rate is not None:
+        #             item.price_list_rate = item.custom_original_rate
+        #         else:
+        #             item.price_list_rate = item.custom_final_rate
+        #         item.rate = item.custom_final_rate
+        #         item.amount = item.custom_final_rate * item.qty
+
+        
+        # v_cust_doc = customer_map.get(group["customer"])
+
+        # vat_account = frappe.db.get_value("Company", company_name, "custom_vat_account")
+        
+        # if v_cust_doc and v_cust_doc.custom_vat_applicable:
+        #     default_tax_rate = frappe.db.get_single_value("Fleet Billing Settings", "default_vat_rate") or 0.0
+        #     final_account_head = vat_account if vat_account else "TDS - S"
+            
+        #     inv.append("taxes", {
+        #         "charge_type": "On Net Total",
+        #         "account_head": final_account_head,
+        #         "rate": default_tax_rate,
+        #         "description": "Tax Deduction"
+        #     })
+            
+        # inv.calculate_taxes_and_totals()
         
         for idx, item in enumerate(inv.items, 1):
             item.idx = idx
@@ -1318,10 +1414,61 @@ def process_automatic_billing(billing_date=None, customer=None):
                         frappe.log_error(f"Fixed Auto Billing failed for {cust.name}: {str(e)}", "Automatic Fleet Billing Error")
 
 
+# def sync_additional_charges(doc, method=None):
+#     doc.items = [d for d in doc.items if not d.get("custom_is_additional_charge")]
+
+#     default_cost_center = frappe.get_cached_value("Company", doc.company, "cost_center")
+
+#     for idx, row in enumerate(doc.get("custom_additional_charges") or [], start=1):
+#         if not row.charge_item:
+#             frappe.throw(f"Row #{idx}: Additional Charge Item is mandatory.")
+#         if not (row.description or "").strip():
+#             frappe.throw(f"Row #{idx}: Explicit Description is mandatory for {row.charge_item}.")
+#         if (row.amount or 0) <= 0:
+#             frappe.throw(f"Row #{idx}: Amount must be greater than zero for {row.charge_item}.")
+
+#         item_details = frappe.db.get_value(
+#             "Item",
+#             row.charge_item,
+#             ["item_name", "stock_uom"],
+#             as_dict=True
+#         ) or {}
+
+#         income_account = frappe.db.get_value(
+#             "Item Default",
+#             {"parent": row.charge_item, "company": doc.company},
+#             "income_account"
+#         )
+#         if not income_account:
+#             frappe.throw(
+#                 f"Row #{idx}: Income GL Account mapping is missing for charge item '{row.charge_item}' under company '{doc.company}'."
+#             )
+
+#         row.income_account = income_account
+
+#         doc.append("items", {
+#             "item_code": row.charge_item,
+#             "item_name": item_details.get("item_name") or row.charge_item,
+#             "description": row.description.strip(),
+#             "uom": item_details.get("stock_uom") or "Nos",
+#             "conversion_factor": 1,
+#             "qty": 1,
+#             "rate": row.amount,
+#             "amount": row.amount,
+#             "income_account": income_account,
+#             "cost_center": doc.cost_center or default_cost_center,
+#             "custom_is_additional_charge": 1
+#         })
+
+#     doc.set_missing_values()
+#     doc.calculate_taxes_and_totals()
+
+
 def sync_additional_charges(doc, method=None):
     doc.items = [d for d in doc.items if not d.get("custom_is_additional_charge")]
 
     default_cost_center = frappe.get_cached_value("Company", doc.company, "cost_center")
+    default_income_account = frappe.get_cached_value("Company", doc.company, "default_income_account")
 
     for idx, row in enumerate(doc.get("custom_additional_charges") or [], start=1):
         if not row.charge_item:
@@ -1338,10 +1485,10 @@ def sync_additional_charges(doc, method=None):
             as_dict=True
         ) or {}
 
-        income_account = frappe.db.get_value(
-            "Item Default",
-            {"parent": row.charge_item, "company": doc.company},
-            "income_account"
+        income_account = (
+            row.get("income_account")
+            or frappe.db.get_value("Item Default", {"parent": row.charge_item, "company": doc.company}, "income_account")
+            or default_income_account
         )
         if not income_account:
             frappe.throw(
