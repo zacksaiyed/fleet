@@ -13,6 +13,7 @@
   "effective_to",
   "column_break_qdza",
   "customer_price",
+  "price_currency",
   "last_vehicle",
   "last_job"
  ],
@@ -36,7 +37,8 @@
    "fieldname": "customer_price",
    "fieldtype": "Currency",
    "in_list_view": 1,
-   "label": "Customer Price"
+   "label": "Customer Price",
+   "options": "price_currency"
   },
   {
    "fieldname": "effective_from",
@@ -72,6 +74,13 @@
   {
    "fieldname": "column_break_qdza",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "price_currency",
+   "fieldtype": "Link",
+   "label": "Price Currency",
+   "options": "Currency",
+   "in_list_view": 1
   }
  ],
  "grid_page_length": 50,

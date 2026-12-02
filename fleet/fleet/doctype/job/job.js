@@ -647,7 +647,7 @@ frappe.ui.form.on("Job", {
 						}
 					}
 					_job_action_with_comment(frm, "done", __("Done Comment"), "done_comment");
-				}).addClass("btn-primary").hide();
+				}).addClass("btn-primary");
 			}
 
 			if (status === "On Hold") {

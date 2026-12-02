@@ -44,10 +44,24 @@ def validate_customer(doc, method=None):
         set_default_fleet_billing_settings(doc)
         
     set_component_default_prices(doc)
+    set_component_price_currencies(doc)
     prepare_price_history_logs(doc)
 
     # NAYA CODE: Track Invoice Frequency Changes Before Save
     track_invoice_frequency_change(doc)
+
+
+def set_component_price_currencies(doc):
+    mode = doc.get("custom_billing_currency")
+    if not mode and doc.get("custom_parent_customer"):
+        mode = frappe.db.get_value("Customer", doc.custom_parent_customer, "custom_billing_currency")
+    company = doc.get("custom_billing_company") or frappe.defaults.get_global_default("company")
+    currency = "USD" if mode == "USD" else (
+        frappe.db.get_value("Company", company, "default_currency") if mode == "LOCAL" and company else None
+    )
+    for row in doc.get("custom_customer_component_price", []):
+        if row.is_new() and not row.get("price_currency") and currency:
+            row.price_currency = currency
 
 
 def set_component_default_prices(doc):
@@ -153,6 +167,7 @@ def prepare_price_history_logs(doc):
                 doc.flags.pending_price_logs.append({
                     "model": row.model,
                     "customer_price": flt(row.customer_price),
+                    "price_currency": row.get("price_currency"),
                     "effective_from": row.effective_from,
                     "effective_to": row.effective_to
                 })
@@ -165,6 +180,7 @@ def prepare_price_history_logs(doc):
         if old_row.get("model"):
             old_prices[str(old_row.model)] = {
                 "price": flt(old_row.customer_price),
+                "currency": old_row.get("price_currency"),
                 "from": str(old_row.effective_from or ""),
                 "to": str(old_row.effective_to or "")
             }
@@ -185,6 +201,8 @@ def prepare_price_history_logs(doc):
             needs_log = True 
         elif c_price != old_data["price"]:
             needs_log = True 
+        elif current_row.get("price_currency") != old_data["currency"]:
+            needs_log = True
         elif c_from != old_data["from"] or c_to != old_data["to"]:
             needs_log = True 
 
@@ -192,6 +210,7 @@ def prepare_price_history_logs(doc):
             doc.flags.pending_price_logs.append({
                 "model": model_name,
                 "customer_price": current_row.customer_price,
+                "price_currency": current_row.get("price_currency"),
                 "effective_from": current_row.effective_from,
                 "effective_to": current_row.effective_to
             })
@@ -205,19 +224,21 @@ def save_pending_history_logs(doc):
                 customer=doc.name,
                 model=log["model"],
                 customer_price=log["customer_price"],
+                price_currency=log.get("price_currency"),
                 effective_from=log["effective_from"],
                 effective_to=log["effective_to"]
             )
         doc.flags.pending_price_logs = []
 
 
-def create_history_log(customer, model, customer_price, effective_from, effective_to):
+def create_history_log(customer, model, customer_price, effective_from, effective_to, price_currency=None):
 
     history_doc = frappe.get_doc({
         "doctype": "Customer Component Price History",
         "customer": customer,
         "model": str(model).strip(),
         "rate": customer_price,
+        "price_currency": price_currency,
         "effective_from": effective_from,
         "effective_to": effective_to,
         "changed_by": frappe.session.user,

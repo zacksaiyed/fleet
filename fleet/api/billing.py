@@ -292,6 +292,14 @@ def get_subscription_rate(customer, vehicle_classification, billing_currency, ta
     if rate == 0.0:
         global_val = frappe.db.get_single_value("Fleet Billing Settings", field_settings)
         rate = float(global_val or 0.0)
+
+    if rate == 0.0 and field_settings in ("local0", "local1"):
+        usd_rate, _ = get_subscription_rate(customer, vehicle_classification, "USD", target_date)
+        if usd_rate:
+            exchange_rate = flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local"))
+            if exchange_rate <= 0:
+                frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
+            rate = usd_rate * exchange_rate
         
     return rate, field_settings.upper()
 
@@ -672,14 +680,14 @@ def _collect_month_candidate_items(
     is_advance: bool,
 ) -> Dict[str, Optional[Any]]:
     """
-    Collects item codes active or installed during the month and maps to their last activity date.
+    Collects eligible items and their latest activity through the following month.
     """
     month_activities = frappe.db.get_all(
         "Vehicle Activity Details",
         filters={
             "vehicle": vehicle_name,
             "customer": original_customer_id,
-            "last_activity_date": ["between", [month_start, month_end]],
+            "last_activity_date": ["between", [month_start, get_last_day(add_months(month_start, 1))]],
         },
         fields=["item", "last_activity_date"],
         order_by="last_activity_date desc",
@@ -837,13 +845,14 @@ def _resolve_installation_rate(
     item_model = frappe.db.get_value("Item", item, "custom_model") if item else None
     search_models = [m for m in [vehicle.model, item_model] if m]
     rate = 0.0
+    price_currency = None
 
     # 1. Check Customer Component Price table directly on Customer doc
     for m_name in search_models:
         cust_p_rows = frappe.db.get_all(
             "Customer Component Price",
             filters={"parent": v_customer_id, "model": m_name},
-            fields=["customer_price", "effective_from", "effective_to"],
+            fields=["customer_price", "price_currency", "effective_from", "effective_to"],
             order_by="effective_from desc, idx asc",
         )
         for c_row in cust_p_rows:
@@ -852,6 +861,7 @@ def _resolve_installation_rate(
                 eff_t = c_row.get("effective_to")
                 if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
                     rate = flt(c_row.customer_price)
+                    price_currency = c_row.price_currency
                     break
         if rate > 0.0:
             break
@@ -862,7 +872,7 @@ def _resolve_installation_rate(
             price_logs = frappe.db.get_all(
                 "Customer Component Price History",
                 filters={"customer": v_customer_id, "model": m_name},
-                fields=["rate", "effective_from", "effective_to"],
+                fields=["rate", "price_currency", "effective_from", "effective_to"],
                 order_by="effective_from desc, changed_on desc",
             )
             for p_log in price_logs:
@@ -871,6 +881,7 @@ def _resolve_installation_rate(
                     eff_t = p_log.get("effective_to")
                     if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
                         rate = flt(p_log.rate)
+                        price_currency = p_log.price_currency
                         break
             if rate > 0.0:
                 break
@@ -881,7 +892,7 @@ def _resolve_installation_rate(
             p_cust_p_rows = frappe.db.get_all(
                 "Customer Component Price",
                 filters={"parent": v_customer.custom_parent_customer, "model": m_name},
-                fields=["customer_price", "effective_from", "effective_to"],
+                fields=["customer_price", "price_currency", "effective_from", "effective_to"],
                 order_by="effective_from desc, idx asc",
             )
             for p_row in p_cust_p_rows:
@@ -890,6 +901,7 @@ def _resolve_installation_rate(
                     eff_t = p_row.get("effective_to")
                     if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
                         rate = flt(p_row.customer_price)
+                        price_currency = p_row.price_currency
                         break
             if rate > 0.0:
                 break
@@ -900,7 +912,7 @@ def _resolve_installation_rate(
             parent_price_logs = frappe.db.get_all(
                 "Customer Component Price History",
                 filters={"customer": v_customer.custom_parent_customer, "model": m_name},
-                fields=["rate", "effective_from", "effective_to"],
+                fields=["rate", "price_currency", "effective_from", "effective_to"],
                 order_by="effective_from desc, changed_on desc",
             )
             for p_log in parent_price_logs:
@@ -909,10 +921,12 @@ def _resolve_installation_rate(
                     eff_t = p_log.get("effective_to")
                     if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
                         rate = flt(p_log.rate)
+                        price_currency = p_log.price_currency
                         break
             if rate > 0.0:
                 break
 
+    customer_price_found = rate > 0.0
     rate_already_converted = False
     # 5. Fallback: Check Item Model price or Item default price
     if rate == 0.0:
@@ -946,7 +960,21 @@ def _resolve_installation_rate(
                 rate = ip_rate
                 rate_already_converted = True
 
-    if not rate_already_converted and inv_currency == "LOCAL":
+    if customer_price_found:
+        if not price_currency:
+            frappe.throw(_("Set the price currency for customer component {0} before billing.").format(item))
+        company = frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
+        local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
+        invoice_currency = "USD" if inv_currency == "USD" else local_currency
+        if not invoice_currency or price_currency not in ("USD", local_currency):
+            frappe.throw(_("Cannot determine the currency conversion for customer component {0}.").format(item))
+        if price_currency != invoice_currency and flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local")) <= 0:
+            frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
+        if price_currency == "USD" and invoice_currency != "USD":
+            rate *= usd_to_local
+        elif price_currency != "USD" and invoice_currency == "USD":
+            rate /= usd_to_local
+    elif not customer_price_found and not rate_already_converted and inv_currency == "LOCAL":
         rate = rate * usd_to_local
 
     return rate
@@ -1710,10 +1738,23 @@ def _create_sales_invoice_from_group(
         default_receivable = frappe.get_cached_value("Company", c_name, "default_receivable_account")
         if default_receivable:
             debit_to = frappe.db.get_value("Account", {**account_filters, "name": default_receivable}, "name")
+            if not debit_to and target_currency != company_currency:
+                allow_multi_currency = frappe.db.get_single_value(
+                    "Accounts Settings", "allow_multi_currency_invoices_against_single_party_account"
+                )
+                if allow_multi_currency:
+                    debit_to = frappe.db.get_value(
+                        "Account",
+                        {**account_filters, "name": default_receivable, "account_currency": company_currency},
+                        "name",
+                    )
+                    if debit_to and flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local")) <= 0:
+                        frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
     if not debit_to:
         frappe.throw(
             _("No active {0} Receivable account is configured for Company {1}. "
-              "Create a matching Receivable account and configure it for Customer {2}.").format(
+              "Configure a matching account for Customer {2}, or enable multi-currency invoices "
+              "and configure a valid company-currency default receivable account.").format(
                 target_currency, c_name, group["customer"]
             ),
             title=_("Missing Receivable Account"),

@@ -51,3 +51,4 @@ fleet.patches.remove_customer_notification_checkbox
 fleet.patches.remove_customer_partial_billing_checkbox
 
 fleet.patches.remove_customer_empty_column
+fleet.patches.backfill_component_price_currency
