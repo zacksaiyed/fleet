@@ -35,11 +35,6 @@ frappe.ui.form.on("Customer", {
         frm.tpin_validated = false;
 
         // ====================================================
-        // UPDATE: Page load hone par purani rows lock karein
-        // ====================================================
-        lock_saved_rows(frm);
-
-        // ====================================================
         // NAYA CODE: Vehicle Activity Pagination Setup
         // ====================================================
         if (!frm.is_new()) {
@@ -148,74 +143,6 @@ frappe.ui.form.on("Customer", {
         });
     }
 });
-
-// =====================================================================
-// UPDATE: Child table events (Add row & Expand row)
-// =====================================================================
-frappe.ui.form.on("Customer Component Price", {
-    // Jab naya row add ho tab check karein
-    custom_customer_component_price_add: function(frm, cdt, cdn) {
-        lock_saved_rows(frm);
-    },
-    // Jab user purani row ko expand (Editing Row #...) kare
-    form_render: function(frm, cdt, cdn) {
-        let row = frappe.get_doc(cdt, cdn);
-        if (!row.__islocal) {
-            setTimeout(() => {
-                $('.grid-row-form input, .grid-row-form select, .grid-row-form textarea').prop('disabled', true);
-                $('.grid-row-form .form-group').css('pointer-events', 'none');
-                frappe.show_alert({message: "Saved rows cannot be edited.", indicator: "orange"});
-            }, 100);
-        }
-    }
-});
-
-// =====================================================================
-// UPDATE: 100% Working DOM-Based Row Locker (Exact Fieldname use kiya)
-// =====================================================================
-function lock_saved_rows(frm) {
-    // Screenshot ke hisaab se exact fieldname 'custom_customer_component_price' hai
-    let child_fieldname = 'custom_customer_component_price'; 
-    
-    let freeze_rows = function() {
-        if (frm.fields_dict[child_fieldname] && frm.fields_dict[child_fieldname].grid) {
-            let grid = frm.fields_dict[child_fieldname].grid;
-            grid.grid_rows.forEach(row => {
-                // Agar row database me saved hai (purani row hai)
-                if (row.doc && !row.doc.__islocal) {
-                    if (row.wrapper) {
-                        let $row = $(row.wrapper);
-                        // Sabhi input fields disable kar dein
-                        $row.find('input, select, textarea').prop('disabled', true);
-                        // Edit icon (pencil) aur checkmark chhupa dein
-                        $row.find('.edit-grid-row, .grid-row-check').hide();
-                        // Row par koi bhi click kaam nahi karega, complete freeze
-                        $row.css({
-                            'pointer-events': 'none', 
-                            // 'background-color': '#f8f9fa' // Thoda grey background
-                        });
-                    }
-                }
-            });
-        }
-    };
-
-    // Form khulte hi thodi der me lock lagayein
-    setTimeout(freeze_rows, 500);
-
-    // ERPNext me grid scroll ya data add karne par re-render hota hai. 
-    // Isliye hum native render event ko override karke lock wapas laga rahe hain.
-    let grid = frm.fields_dict[child_fieldname].grid;
-    if (grid && !grid.__freeze_binded) {
-        let original_render = grid.render;
-        grid.render = function() {
-            original_render.apply(this, arguments); // Standard render chalne dein
-            setTimeout(freeze_rows, 100); // Render hone ke turant baad lock wapas lagayein
-        };
-        grid.__freeze_binded = true; // Flag taaki ek hi baar bind ho
-    }
-}
-// =====================================================================
 
 frappe.ui.form.on("Customer Branch Details", {
     branches_add(frm) {

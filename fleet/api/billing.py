@@ -336,7 +336,7 @@ def check_charge_subscription(customer, vehicle_name, item_code, b_y, b_m, inst_
             
             if (b_y > act_y) or (b_y == act_y and b_m > act_m):
                 charge_subscription = False
-            elif b_y == act_y and b_m == act_m:
+            elif b_y == act_y and b_m == act_m and not is_onboarding_month:
                 active_cutoff = int(customer.custom_active_satus_cutoff_day or 15)
                 if last_act_date.day <= active_cutoff:
                     charge_subscription = False
@@ -850,145 +850,58 @@ def _resolve_installation_rate(
     inv_currency: str,
     usd_to_local: float,
 ) -> float:
-    """
-    Executes the 5-step fallback pricing for vehicle item installation charges.
-    """
+    """Resolve the customer price for the item's model on its installation date."""
     item_model = frappe.db.get_value("Item", item, "custom_model") if item else None
-    search_models = [m for m in [vehicle.model, item_model] if m]
+    if not item_model:
+        return 0.0
+
     rate = 0.0
     price_currency = None
-
-    # 1. Check Customer Component Price table directly on Customer doc
-    for m_name in search_models:
-        cust_p_rows = frappe.db.get_all(
-            "Customer Component Price",
-            filters={"parent": v_customer_id, "model": m_name},
-            fields=["customer_price", "price_currency", "effective_from", "effective_to"],
-            order_by="effective_from desc, idx asc",
-        )
-        for c_row in cust_p_rows:
-            if c_row.get("customer_price"):
-                eff_f = c_row.get("effective_from")
-                eff_t = c_row.get("effective_to")
-                if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
-                    rate = flt(c_row.customer_price)
-                    price_currency = c_row.price_currency
+    found = False
+    for customer_name in (v_customer_id, v_customer.custom_parent_customer):
+        if not customer_name:
+            continue
+        for doctype, filters, rate_field, order_by in (
+            ("Customer Component Price History", {"customer": customer_name, "model": item_model}, "rate", "effective_from desc, changed_on desc"),
+            ("Customer Component Price", {"parent": customer_name, "model": item_model}, "customer_price", "effective_from desc, idx asc"),
+        ):
+            rows = frappe.db.get_all(
+                doctype, filters=filters,
+                fields=[rate_field, "price_currency", "effective_from", "effective_to"],
+                order_by=order_by,
+            )
+            for row in rows:
+                effective_from = row.get("effective_from")
+                effective_to = row.get("effective_to")
+                if (not effective_from or getdate(effective_from) <= install_date) and (
+                    not effective_to or getdate(effective_to) >= install_date
+                ):
+                    rate = flt(row.get(rate_field))
+                    price_currency = row.get("price_currency")
+                    found = True
                     break
-        if rate > 0.0:
+            if found:
+                break
+        if found:
             break
 
-    # 2. Check Customer Component Price History
-    if rate == 0.0:
-        for m_name in search_models:
-            price_logs = frappe.db.get_all(
-                "Customer Component Price History",
-                filters={"customer": v_customer_id, "model": m_name},
-                fields=["rate", "price_currency", "effective_from", "effective_to"],
-                order_by="effective_from desc, changed_on desc",
-            )
-            for p_log in price_logs:
-                if p_log.get("rate"):
-                    eff_f = p_log.get("effective_from")
-                    eff_t = p_log.get("effective_to")
-                    if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
-                        rate = flt(p_log.rate)
-                        price_currency = p_log.price_currency
-                        break
-            if rate > 0.0:
-                break
-
-    # 3. Fallback: Check Parent Customer Component Price table directly
-    if rate == 0.0 and v_customer.custom_parent_customer:
-        for m_name in search_models:
-            p_cust_p_rows = frappe.db.get_all(
-                "Customer Component Price",
-                filters={"parent": v_customer.custom_parent_customer, "model": m_name},
-                fields=["customer_price", "price_currency", "effective_from", "effective_to"],
-                order_by="effective_from desc, idx asc",
-            )
-            for p_row in p_cust_p_rows:
-                if p_row.get("customer_price"):
-                    eff_f = p_row.get("effective_from")
-                    eff_t = p_row.get("effective_to")
-                    if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
-                        rate = flt(p_row.customer_price)
-                        price_currency = p_row.price_currency
-                        break
-            if rate > 0.0:
-                break
-
-    # 4. Fallback: Check Parent Customer Price History
-    if rate == 0.0 and v_customer.custom_parent_customer:
-        for m_name in search_models:
-            parent_price_logs = frappe.db.get_all(
-                "Customer Component Price History",
-                filters={"customer": v_customer.custom_parent_customer, "model": m_name},
-                fields=["rate", "price_currency", "effective_from", "effective_to"],
-                order_by="effective_from desc, changed_on desc",
-            )
-            for p_log in parent_price_logs:
-                if p_log.get("rate"):
-                    eff_f = p_log.get("effective_from")
-                    eff_t = p_log.get("effective_to")
-                    if (not eff_f or getdate(eff_f) <= install_date) and (not eff_t or getdate(eff_t) >= install_date):
-                        rate = flt(p_log.rate)
-                        price_currency = p_log.price_currency
-                        break
-            if rate > 0.0:
-                break
-
-    customer_price_found = rate > 0.0
-    rate_already_converted = False
-    # 5. Fallback: Check Item Model price or Item default price
-    if rate == 0.0:
-        for m_name in search_models:
-            im_price = frappe.db.get_value("Item Model", m_name, "price")
-            if im_price:
-                rate = flt(im_price)
-                break
-        if rate == 0.0 and item:
-            rate = flt(
-                frappe.db.get_value("Item", item, "custom_default_billing_price")
-                or frappe.db.get_value("Item", item, "standard_rate")
-                or 0.0
-            )
-        if rate == 0.0 and item:
-            cust_pl = frappe.db.get_value("Customer", v_customer_id, "default_price_list") if v_customer_id else None
-            ip_filters = {"item_code": item}
-            if cust_pl:
-                ip_filters["price_list"] = cust_pl
-            else:
-                ip_filters["selling"] = 1
-            ip_doc = frappe.db.get_value("Item Price", ip_filters, ["price_list_rate", "currency"], as_dict=True)
-            if not ip_doc:
-                ip_doc = frappe.db.get_value("Item Price", {"item_code": item}, ["price_list_rate", "currency"], as_dict=True)
-            if ip_doc and ip_doc.price_list_rate:
-                ip_rate = flt(ip_doc.price_list_rate)
-                if ip_doc.currency == "USD" and inv_currency == "LOCAL":
-                    ip_rate = ip_rate * usd_to_local
-                elif ip_doc.currency != "USD" and inv_currency == "USD" and usd_to_local:
-                    ip_rate = ip_rate / usd_to_local
-                rate = ip_rate
-                rate_already_converted = True
-
-    if customer_price_found:
-        if not price_currency:
-            frappe.throw(_("Set the price currency for customer component {0} before billing.").format(item))
-        company = frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
-        local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
-        invoice_currency = "USD" if inv_currency == "USD" else local_currency
-        if not invoice_currency or price_currency not in ("USD", local_currency):
-            frappe.throw(_("Cannot determine the currency conversion for customer component {0}.").format(item))
-        if price_currency != invoice_currency and flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local")) <= 0:
-            frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
-        if price_currency == "USD" and invoice_currency != "USD":
-            rate *= usd_to_local
-        elif price_currency != "USD" and invoice_currency == "USD":
-            rate /= usd_to_local
-    elif not customer_price_found and not rate_already_converted and inv_currency == "LOCAL":
-        rate = rate * usd_to_local
-
+    if not rate:
+        return 0.0
+    if not price_currency:
+        frappe.throw(_("Set the price currency for customer component {0} before billing.").format(item))
+    company = frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
+    local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
+    invoice_currency = "USD" if inv_currency == "USD" else local_currency
+    if not invoice_currency or price_currency not in ("USD", local_currency):
+        frappe.throw(_("Cannot determine the currency conversion for customer component {0}.").format(item))
+    if price_currency != invoice_currency and usd_to_local <= 0:
+        frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
+    if price_currency == "USD" and invoice_currency != "USD":
+        rate *= usd_to_local
+    elif price_currency != "USD" and invoice_currency == "USD":
+        rate /= usd_to_local
     return rate
+
 
 
 def _build_installation_invoice_item(
@@ -1140,7 +1053,7 @@ def _build_subscription_invoice_item(
                 if (b_y > act_y) or (b_y == act_y and b_m > act_m):
                     charge_subscription = False
                     waiver_reason = "Last activity in prior month"
-                elif b_y == act_y and b_m == act_m:
+                elif b_y == act_y and b_m == act_m and not is_onboarding_month:
                     if last_act_date_val.day <= active_cutoff:
                         charge_subscription = False
                         waiver_reason = "Last activity before cutoff"
@@ -1306,7 +1219,9 @@ def _collect_all_billing_items(
                         installation_is_covered
                         or (
                             not is_vehicle_item_billed(vehicle_doc, item)
-                            and not is_item_billed_in_other_submitted_invoice(vehicle.name, item)
+                            and not is_item_billed_in_other_submitted_invoice(
+                                vehicle.name, item, include_drafts=True
+                            )
                         )
                     ):
                         rate = _resolve_installation_rate(
@@ -1920,6 +1835,7 @@ def is_item_billed_in_other_submitted_invoice(
     item_code: str,
     exclude_invoice_name: str = None,
     paid_only: bool = False,
+    include_drafts: bool = False,
 ) -> bool:
     """
     Check for installation charges in another submitted Sales Invoice.
@@ -1943,16 +1859,17 @@ def is_item_billed_in_other_submitted_invoice(
         SELECT 1
         FROM `tabSales Invoice Item` sii
         JOIN `tabSales Invoice` si ON si.name = sii.parent
-        WHERE si.docstatus = 1
+        WHERE (si.docstatus = 1 OR (%s = 1 AND si.docstatus = 0))
           AND si.name != %s
           AND IFNULL(si.is_return, 0) = 0
           AND sii.custom_is_installation = 1
+          AND IFNULL(sii.custom_waived, 0) = 0
           AND (%s = 0 OR (si.status = 'Paid' AND si.outstanding_amount <= 0 AND IFNULL(sii.custom_waived, 0) = 0))
           AND (sii.custom_vehicle = %s OR sii.custom_registration_number = %s)
           AND TRIM(sii.item_code) = %s
         LIMIT 1
         """,
-        (exclude_invoice_name or "", int(paid_only), vehicle_name, vehicle_name, item_code.strip()),
+        (int(include_drafts and not paid_only), exclude_invoice_name or "", int(paid_only), vehicle_name, vehicle_name, item_code.strip()),
     )
     if res:
         return True
@@ -1961,7 +1878,7 @@ def is_item_billed_in_other_submitted_invoice(
     if cust:
         filters = {
             "customer": cust,
-            "docstatus": 1,
+            "docstatus": ["in", [0, 1]] if include_drafts and not paid_only else 1,
             "is_return": 0,
             "name": ["!=", exclude_invoice_name or ""],
         }
@@ -1979,7 +1896,7 @@ def is_item_billed_in_other_submitted_invoice(
                 for row in rows:
                     vehicle = row.get("vehicle_no") or row.get("custom_vehicle") or row.get("vehicle")
                     code = row.get("item_code") or row.get("item")
-                    if paid_only and not row.get("is_installation_charged", 1):
+                    if not row.get("is_installation_charged", 1):
                         continue
                     if vehicle == vehicle_name and str(code or "").strip() == item_code.strip():
                         return True
