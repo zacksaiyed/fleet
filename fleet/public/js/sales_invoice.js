@@ -83,68 +83,6 @@ frappe.ui.form.on('Sales Invoice', {
         frm.trigger('render_cb_fleet_table');
     },
 
-    // ==========================================
-    // Lumpsum Amount Logic (Set Rate to 0 on remove)
-    // ==========================================
-    custom_lumpsum_amount: function(frm) {
-        let lumpsum_val = flt(frm.doc.custom_lumpsum_amount);
-
-        frappe.db.get_list('Item', {
-            filters: {'custom_is_lumpsum_amount_item': 1},
-            fields: ['name']
-        }).then(items => {
-            if (!items || items.length === 0) {
-                frappe.msgprint("Lumpsum Item nahi mila. Pehle Item master mein jakar ek item banayein aur 'Is Lumpsum Amount Item' check karein.");
-                return;
-            }
-
-            if (items.length > 1) {
-                frappe.msgprint({
-                    title: __('Validation Error'),
-                    indicator: 'red',
-                    message: __('Multiple items are marked as "Is Lumpsum Amount Item". Please ensure only one item has this checkbox enabled.')
-                });
-                return;
-            }
-
-            let lumpsum_item_code = items[0].name;
-            let existing_row = frm.doc.items.find(row => row.item_code === lumpsum_item_code);
-
-            if (lumpsum_val > 0) {
-                if (existing_row) {
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'custom_original_rate', lumpsum_val);
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'price_list_rate', lumpsum_val);
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'rate', lumpsum_val).then(() => {
-                        frm.refresh_field('items');
-                        frm.trigger('calculate_taxes_and_totals');
-                    });
-                } else {
-                    let row = frm.add_child('items');
-                    frappe.model.set_value(row.doctype, row.name, 'item_code', lumpsum_item_code).then(() => {
-                        frappe.model.set_value(row.doctype, row.name, 'qty', 1);
-                        frappe.model.set_value(row.doctype, row.name, 'custom_original_rate', lumpsum_val);
-                        frappe.model.set_value(row.doctype, row.name, 'price_list_rate', lumpsum_val);
-                        frappe.model.set_value(row.doctype, row.name, 'rate', lumpsum_val).then(() => {
-                            frm.refresh_field('items');
-                            frm.trigger('calculate_taxes_and_totals');
-                        });
-                    });
-                }
-            } else {
-                // Agar field blank ya 0 kar di jaye, toh row table me rahegi par rate aur original rate 0 ho jayegi
-                if (existing_row) {
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'custom_original_rate', 0);
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'price_list_rate', 0);
-                    frappe.model.set_value(existing_row.doctype, existing_row.name, 'rate', 0).then(() => {
-                        frm.refresh_field('items');
-                        frm.trigger('calculate_taxes_and_totals');
-                    });
-                }
-            }
-        });
-    },
-    // naya code end //
-
     // ==============================================================
     // 2. DIRECT SPLITTING FROM ITEMS TABLE
     // ==============================================================
@@ -244,7 +182,9 @@ frappe.ui.form.on('Sales Invoice', {
         try { check_data = JSON.parse(frm.doc.custom_installation_data_json || '[]'); } catch (e) { }
 
         if (check_data.length === 0) {
-            $(frm.fields_dict['custom_installation_table_html'].wrapper).empty();
+            $(frm.fields_dict['custom_installation_table_html'].wrapper).html(
+                `<h4 class="fleet-table-heading">Installation</h4><p class="text-muted">No installation data for this invoice.</p>`
+            );
             return;
         }
 
@@ -260,7 +200,8 @@ frappe.ui.form.on('Sales Invoice', {
 
             let table_html = `
                 <style>
-                    .inst-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; padding-top: 10px; padding-bottom: 90px; }
+                    .inst-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; padding-top: 10px; padding-bottom: 10px; }
+                    .inst-grid-wrapper:has(.decision-popup:not([style*="display: none"])) { padding-bottom: 180px; }
                     .inst-grid { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 12px; }
                     .inst-grid td { border: 1px solid #d1d8dd; padding: 6px; text-align: center; vertical-align: middle; transition: background-color 0.3s ease;}
                     .inst-grid th { background-color: #ffff00 !important; font-weight: bold; color: black; border: 1px solid #d1d8dd; padding: 8px 6px; text-align: center; vertical-align: top; }
@@ -591,12 +532,11 @@ frappe.ui.form.on('Sales Invoice', {
         try { saved_data = JSON.parse(frm.doc.custom_fleet_data_json || '[]'); } catch (e) { }
 
         if (saved_data.length === 0) {
-            $(frm.fields_dict['custom_item_table'].wrapper).empty();
-            frm.set_df_property('custom_section_break_vudhs', 'hidden', 1);
+            $(frm.fields_dict['custom_item_table'].wrapper).html(
+                `<h4 class="fleet-table-heading">Local Vehicles</h4><p class="text-muted">No local vehicles data for this invoice.</p>`
+            );
             return;
         }
-
-        frm.set_df_property('custom_section_break_vudhs', 'hidden', 0);
 
         if (window.fleet_current_page === undefined) {
             window.fleet_current_page = 1;
@@ -636,7 +576,8 @@ frappe.ui.form.on('Sales Invoice', {
 
         let table_html = `
             <style>
-              .erp-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; overflow-y: visible; padding-top: 10px; padding-bottom: 90px; }
+              .erp-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; overflow-y: visible; padding-top: 10px; padding-bottom: 10px; }
+              .erp-grid-wrapper:has(.decision-popup:not([style*="display: none"])) { padding-bottom: 180px; }
               .erp-grid-table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 12px; }
               .erp-grid-table td { border: 1px solid #d1d8dd; padding: 6px; text-align: center; vertical-align: middle; transition: background-color 0.3s ease; }
               .erp-grid-table th { background-color: #ffff00 !important; font-weight: bold; color: black; border: 1px solid #d1d8dd; padding: 8px 6px; text-align: center; vertical-align: top; }
@@ -652,6 +593,7 @@ frappe.ui.form.on('Sales Invoice', {
               .fleet-pagination button { padding: 4px 12px; font-size: 12px; }
               .fleet-pagination span { font-weight: 500; font-size: 12px; color: #333; }
             </style>
+            <h4 class="fleet-table-heading">Local Vehicles</h4>
             <div class="erp-grid-wrapper">
               <table class="erp-grid-table">
                 <thead>
@@ -988,7 +930,9 @@ frappe.ui.form.on('Sales Invoice', {
         try { saved_data = JSON.parse(frm.doc.custom_cb_fleet_data_json || '[]'); } catch (e) { }
 
         if (saved_data.length === 0) {
-            $(frm.fields_dict['custom_cb_fleet_table_html'].wrapper).empty();
+            $(frm.fields_dict['custom_cb_fleet_table_html'].wrapper).html(
+                `<h4 class="fleet-table-heading">CB Vehicles</h4><p class="text-muted">No cb vehicles data for this invoice.</p>`
+            );
             return;
         }
 
@@ -1030,7 +974,8 @@ frappe.ui.form.on('Sales Invoice', {
 
         let table_html = `
             <style>
-              .erp-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; overflow-y: visible; padding-top: 10px; padding-bottom: 90px; }
+              .erp-grid-wrapper { overflow-x: auto; border: 1px solid #d1d8dd; border-radius: 4px; margin-top: 10px; overflow-y: visible; padding-top: 10px; padding-bottom: 10px; }
+              .erp-grid-wrapper:has(.decision-popup:not([style*="display: none"])) { padding-bottom: 180px; }
               .erp-grid-table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 12px; }
               .erp-grid-table td { border: 1px solid #d1d8dd; padding: 6px; text-align: center; vertical-align: middle; transition: background-color 0.3s ease; }
               .erp-grid-table th { background-color: #ffff00 !important; font-weight: bold; color: black; border: 1px solid #d1d8dd; padding: 8px 6px; text-align: center; vertical-align: top; }
@@ -1046,6 +991,7 @@ frappe.ui.form.on('Sales Invoice', {
               .cb-fleet-pagination button { padding: 4px 12px; font-size: 12px; }
               .cb-fleet-pagination span { font-weight: 500; font-size: 12px; color: #333; }
             </style>
+            <h4 class="fleet-table-heading">CB Vehicles</h4>
             <div class="cb-erp-grid-wrapper erp-grid-wrapper">
               <table class="erp-grid-table">
                 <thead>
@@ -1909,7 +1855,7 @@ function setup_additional_charges_query(frm) {
 	frm.set_query('charge_item', 'custom_additional_charges', function() {
 		return {
 			filters: {
-				custom_is_additional_charge: 1,
+				custom_item_type: 'Additional Charge',
 				disabled: 0
 			}
 		};
@@ -1962,5 +1908,14 @@ frappe.ui.form.on('Additional Charge', {
 	},
 	amount: function(frm, cdt, cdn) {
 		validate_additional_charge_amount(cdt, cdn);
+		update_lumpsum_amount(frm);
+	},
+	custom_additional_charges_remove: function(frm) {
+		update_lumpsum_amount(frm);
 	}
 });
+
+function update_lumpsum_amount(frm) {
+	const total = (frm.doc.custom_additional_charges || []).reduce((sum, row) => sum + flt(row.amount), 0);
+	frm.set_value('custom_lumpsum_amount', total);
+}

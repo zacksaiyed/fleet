@@ -2,13 +2,33 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime, today,getdate
 
+WHITE_COMPANY = "Track and Trace Zambia Limited"
+BLACK_COMPANY = "Track and Trace Zambia LTD (Black)"
+
+
+def sync_billing_classification(doc):
+    aliases = {"White": WHITE_COMPANY, "Black": BLACK_COMPANY}
+    classification = aliases.get(doc.custom_customer_classification, doc.custom_customer_classification)
+    company = doc.custom_billing_company
+    if not doc.is_new() and doc.has_value_changed("custom_billing_company") and not doc.has_value_changed("custom_customer_classification"):
+        classification = company
+    if classification:
+        doc.custom_customer_classification = classification
+        doc.custom_billing_company = classification
+    elif company:
+        doc.custom_customer_classification = company
+    if doc.custom_customer_classification in (WHITE_COMPANY, BLACK_COMPANY):
+        effective = doc.custom_conversion_effective_date
+        doc.custom_vat_applicable = int(
+            doc.custom_customer_classification == WHITE_COMPANY
+            and (not effective or getdate(effective) <= getdate(today()))
+        )
+
+
 def validate_customer(doc, method=None):
 
     check_cutoff_days(doc)
-    if doc.custom_customer_classification == "White":
-        doc.custom_vat_applicable = 1
-    elif doc.custom_customer_classification == "Black":
-        doc.custom_vat_applicable = 0
+    sync_billing_classification(doc)
 
     if not doc.is_new() and doc.has_value_changed("custom_customer_classification"):
         old_doc = doc.get_doc_before_save()

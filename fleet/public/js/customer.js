@@ -271,6 +271,14 @@ function show_vehicle_invoice_dialog(frm) {
                         title: __("Create Vehicle Invoice"),
                         fields: [
                             {
+                                label: __("Company"),
+                                fieldname: "company",
+                                fieldtype: "Link",
+                                options: "Company",
+                                default: frm.doc.custom_billing_company || frappe.defaults.get_user_default("Company"),
+                                reqd: 1
+                            },
+                            {
                                 label: __("Bill From Date"),
                                 fieldname: "from_date",
                                 fieldtype: "Date",
@@ -359,6 +367,7 @@ function show_vehicle_invoice_dialog(frm) {
                                 method: "fleet.api.billing.generate_customer_invoice",
                                 args: {
                                     customer_id: frm.doc.name,
+                                    company: values.company,
                                     from_date: values.from_date,
                                     to_date: values.to_date,
                                     vehicles: selected_vehicles,
@@ -417,6 +426,14 @@ function show_advance_invoice_dialog(frm) {
                 title: __("Create Advance Invoice"),
                 size: "extra-large",
                 fields: [
+                    {
+                        fieldname: "company",
+                        fieldtype: "Link",
+                        options: "Company",
+                        label: __("Company"),
+                        default: frm.doc.custom_billing_company || frappe.defaults.get_user_default("Company"),
+                        reqd: 1
+                    },
                     {
                         fieldname: "from_date",
                         fieldtype: "Date",
@@ -489,6 +506,7 @@ function show_advance_invoice_dialog(frm) {
                         type: "POST",
                         args: {
                             customer: frm.doc.name,
+                            company: values.company,
                             from_date: values.from_date,
                             to_date: values.to_date,
                             waive_subscription: values.waive_subscription,

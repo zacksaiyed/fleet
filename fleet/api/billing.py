@@ -13,6 +13,7 @@ from frappe.utils import add_days, add_months, cint, flt, get_last_day, getdate,
 import calendar
 import json
 from typing import Any, Dict, List, Optional, Tuple, Union, Set
+from fleet.custom_py.customer_custom import BLACK_COMPANY, WHITE_COMPANY
 
 @frappe.whitelist()
 def is_vehicle_item_chargeable(vehicle, item_code: str) -> bool:
@@ -355,11 +356,17 @@ def generate_customer_invoice(
     is_partial: Union[bool, str, int] = False,
     is_advance: Union[bool, str, int] = False,
     waive_subscription: Union[bool, str, int] = False,
+    company: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Generate sales invoices for a customer and its branches based on vehicle installations and subscriptions.
     """
     target_customer = frappe.get_doc("Customer", customer_id)
+    if company:
+        frappe.has_permission("Sales Invoice", "create", throw=True)
+        frappe.has_permission("Company", "read", doc=company, throw=True)
+        if not frappe.db.exists("Company", company):
+            frappe.throw(_("Company {0} does not exist.").format(company))
     current_date = getdate()
 
     if from_date:
@@ -405,6 +412,9 @@ def generate_customer_invoice(
 
     grouped_invoices = _group_billing_items(billing_items, customer_modes)
     company_name, company_currency = _resolve_billing_company(target_customer)
+    if company:
+        company_name = company
+        company_currency = frappe.db.get_value("Company", company, "default_currency")
 
     created_invoices = []
     for key, group in grouped_invoices.items():
@@ -418,6 +428,7 @@ def generate_customer_invoice(
             current_date=current_date,
             is_partial=is_partial,
             usd_to_local=usd_to_local,
+            company_override=bool(company),
         )
         if inv_name:
             created_invoices.append(inv_name)
@@ -1039,6 +1050,8 @@ def _build_subscription_invoice_item(
         waiver_reason = "Advance invoice subscription waived"
         final_rate = 0.0
         billing_decision = "Waived"
+    elif is_advance and is_onboarding_month and install_date.day > cint(v_customer.custom_installation_cutoff_day or 15):
+        return None
     elif is_partial:
         total_days_in_month = (month_end - month_start).days + 1
         start_billing_date = max(month_start, install_date, invoice_start_date)
@@ -1597,6 +1610,7 @@ def _create_sales_invoice_from_group(
     current_date: Any,
     is_partial: bool,
     usd_to_local: float,
+    company_override: bool = False,
 ) -> Optional[str]:
     """
     Builds, configures, and saves a Sales Invoice from a grouped collection of items.
@@ -1616,10 +1630,22 @@ def _create_sales_invoice_from_group(
         return None
 
     inv = frappe.new_doc("Sales Invoice")
+    customer = customer_map.get(group["customer"])
+    classification = customer.get("custom_customer_classification") if customer else None
+    effective_date = customer.get("custom_conversion_effective_date") if customer else None
+    is_white = classification in (WHITE_COMPANY, "White") and (
+        not effective_date or getdate(current_date) >= getdate(effective_date)
+    )
+    if not company_override:
+        if classification in (WHITE_COMPANY, "White", BLACK_COMPANY, "Black"):
+            company_name = WHITE_COMPANY if is_white else BLACK_COMPANY
+            company_currency = frappe.db.get_value("Company", company_name, "default_currency") or company_currency
+        elif classification:
+            company_name = classification
+            company_currency = frappe.db.get_value("Company", company_name, "default_currency") or company_currency
     if company_name:
         inv.company = company_name
     inv.customer = group["customer"]
-    customer = customer_map.get(group["customer"])
     if customer:
         inv.custom_custom_email_1 = customer.get("email") or customer.get("custom_email_1")
         inv.custom_custom_email_2 = customer.get("custom_email_2")
@@ -1681,7 +1707,9 @@ def _create_sales_invoice_from_group(
             "Account", {**account_filters, "name": ["in", party_accounts]}, "name"
         )
     if not debit_to:
-        debit_to = frappe.db.get_value("Account", account_filters, "name")
+        default_receivable = frappe.get_cached_value("Company", c_name, "default_receivable_account")
+        if default_receivable:
+            debit_to = frappe.db.get_value("Account", {**account_filters, "name": default_receivable}, "name")
     if not debit_to:
         frappe.throw(
             _("No active {0} Receivable account is configured for Company {1}. "
@@ -1705,6 +1733,10 @@ def _create_sales_invoice_from_group(
             item.amount = item.custom_final_rate * item.qty
 
     v_cust_doc = customer_map.get(group["customer"])
+    if classification in (WHITE_COMPANY, "White", BLACK_COMPANY, "Black"):
+        v_cust_doc = frappe._dict(custom_vat_applicable=is_white)
+        inv.is_taxed_invoice = int(is_white)
+        inv.taxes = []
     _apply_invoice_taxes(inv, v_cust_doc, company_name)
 
     for idx, item in enumerate(inv.items, 1):
@@ -2198,8 +2230,10 @@ def on_sales_invoice_submit(doc, method=None):
     # Check if this invoice is a partial invoice
     if doc.get("custom_partial_invoice") is not None:
         is_partial = bool(doc.get("custom_partial_invoice"))
-    else:
+    elif frappe.db.has_column("Customer", "custom_partial_billing"):
         is_partial = bool(frappe.db.get_value("Customer", doc.customer, "custom_partial_billing"))
+    else:
+        is_partial = False
 
     vehicles = get_sales_invoice_vehicles(doc)
 
@@ -2219,8 +2253,10 @@ def on_sales_invoice_cancel(doc, method=None):
     # Check if this invoice was a partial invoice
     if doc.get("custom_partial_invoice") is not None:
         is_partial = bool(doc.get("custom_partial_invoice"))
-    else:
+    elif frappe.db.has_column("Customer", "custom_partial_billing"):
         is_partial = bool(frappe.db.get_value("Customer", doc.customer, "custom_partial_billing"))
+    else:
+        is_partial = False
 
     vehicles = get_sales_invoice_vehicles(doc)
 
@@ -2635,6 +2671,13 @@ def refresh_paid_billing_flags(doc, method=None):
 
 
 def sync_additional_charges(doc, method=None):
+    charges = doc.get("custom_additional_charges") or []
+    previous = doc.get_doc_before_save() if not doc.is_new() else None
+    if charges and previous and flt(previous.get("custom_lumpsum_amount")) and not previous.get("custom_additional_charges"):
+        frappe.throw("This invoice already has a legacy lumpsum charge. Create a new invoice for additional charges.")
+    if charges or doc.is_new() or (previous and previous.get("custom_additional_charges")):
+        doc.custom_lumpsum_amount = sum(flt(row.amount) for row in charges)
+
     doc.items = [d for d in doc.items if not d.get("custom_is_additional_charge")]
 
     default_cost_center = frappe.get_cached_value("Company", doc.company, "cost_center")

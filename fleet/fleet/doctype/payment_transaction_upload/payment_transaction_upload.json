@@ -55,9 +55,10 @@
   {
    "fieldname": "receiving_account",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Receiving Account",
    "options": "Account",
-   "reqd": 1
+   "reqd": 0
   },
   {
    "fieldname": "payment_entries_section",

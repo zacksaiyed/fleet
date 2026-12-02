@@ -10,6 +10,7 @@
   "transaction_date",
   "transaction_id",
   "account_id",
+  "receiving_account",
   "column_break_transaction",
   "amount",
   "customer",
@@ -46,6 +47,14 @@
    "fieldname": "account_id",
    "fieldtype": "Data",
    "label": "Account ID"
+  },
+  {
+   "columns": 2,
+   "fieldname": "receiving_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Receiving Account",
+   "options": "Account"
   },
   {
    "fieldname": "column_break_transaction",

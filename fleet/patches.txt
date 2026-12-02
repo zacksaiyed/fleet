@@ -43,3 +43,11 @@ fleet.patches.add_item_additional_charge_checkbox
 fleet.patches.remove_legacy_vehicle_item_dates
 
 fleet.patches.add_invoice_pdf_notifications
+fleet.patches.normalize_customer_billing_classification
+fleet.patches.backfill_transaction_receiving_account
+
+fleet.patches.remove_customer_notification_checkbox
+
+fleet.patches.remove_customer_partial_billing_checkbox
+
+fleet.patches.remove_customer_empty_column

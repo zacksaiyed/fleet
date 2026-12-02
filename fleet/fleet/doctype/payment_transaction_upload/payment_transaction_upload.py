@@ -35,32 +35,18 @@ class PaymentTransactionUpload(Document):
             row.db_set("review_status", "Payment Entry Created", update_modified=False)
 
     def validate_receiving_account(self):
-
-        account = frappe.db.get_value(
-            "Account",
-            self.receiving_account,
-            [
-                "company",
-                "account_type",
-                "is_group",
-                "account_currency"
-            ],
-            as_dict=True
-        )
-
-        if not account:
-            frappe.throw(_("Please select a valid Receiving Account."))
-
-        if account.company != self.company:
-            frappe.throw(
-                _("Receiving Account must belong to the selected Company.")
-            )
-
-        if account.is_group:
-            frappe.throw(_("Receiving Account cannot be a Group Account."))
-
-        if account.account_type not in ["Bank", "Cash"]:
-            frappe.throw(_("Receiving Account must be a Bank or Cash Account."))
+        currency = frappe.get_cached_value("Company", self.company, "default_currency")
+        for row in self.payment_entries:
+            if not row.receiving_account and self.receiving_account:
+                row.receiving_account = self.receiving_account
+            if not row.receiving_account:
+                continue
+            frappe.get_doc("Account", row.receiving_account).check_permission("read")
+            account = frappe.db.get_value("Account", row.receiving_account,
+                ["company", "account_type", "is_group", "disabled", "account_currency"], as_dict=True)
+            if (not account or account.company != self.company or account.is_group or account.disabled
+                or account.account_type not in ("Bank", "Cash") or account.account_currency != currency):
+                frappe.throw(_("Row {0}: Select an active Bank or Cash account in the company currency.").format(row.idx))
 
     def validate_transactions(self):
 
@@ -84,7 +70,7 @@ class PaymentTransactionUpload(Document):
                     "Payment Transaction Details",
                     row.name,
                     ["customer", "amount", "transaction_date",
-                     "transaction_id", "account_id"],
+                     "transaction_id", "account_id", "receiving_account"],
                     as_dict=True
                 )
 
@@ -95,7 +81,8 @@ class PaymentTransactionUpload(Document):
                         "amount",
                         "transaction_date",
                         "transaction_id",
-                        "account_id"
+                        "account_id",
+                        "receiving_account",
                     ]:
                         if str(old_row.get(fieldname) or "") != str(
                             row.get(fieldname) or ""
@@ -158,7 +145,7 @@ class PaymentTransactionUpload(Document):
 
         for row in self.payment_entries:
 
-            if not row.customer:
+            if not row.customer and not row.is_split_payment:
                 continue
 
             existing_entries = self.get_linked_payment_entries(
@@ -189,10 +176,12 @@ class PaymentTransactionUpload(Document):
 
                 payment_entry = self.create_payment_entry(
                     row=row,
-                    customer=row.customer,
+                    customer=detail["customer"],
                     amount=detail["amount"],
                     company=detail["company"],
-                    receiving_account=detail["receiving_account"]
+                    receiving_account=detail["receiving_account"],
+                    receivable_account=detail.get("receivable_account"),
+                    sales_invoice=detail.get("sales_invoice"),
                 )
 
                 row_payment_entries.append(
@@ -226,7 +215,7 @@ class PaymentTransactionUpload(Document):
                 indicator="green"
             )
 
-    def create_payment_entry(self, row, customer, amount, company=None, receiving_account=None):
+    def create_payment_entry(self, row, customer, amount, company=None, receiving_account=None, receivable_account=None, sales_invoice=None):
 
         company = company or self.company
         receiving_account = receiving_account or self.receiving_account
@@ -236,7 +225,7 @@ class PaymentTransactionUpload(Document):
         if amount <= 0:
             frappe.throw(_("Payment Amount must be greater than zero."))
 
-        receivable_account = get_party_account(
+        receivable_account = receivable_account or get_party_account(
             "Customer",
             customer,
             company
@@ -305,6 +294,14 @@ class PaymentTransactionUpload(Document):
         payment_entry.custom_payment_transaction_details = row.name
         payment_entry.custom_original_amount = flt(row.amount)
 
+        if sales_invoice:
+            invoice = self.validate_split_invoice(sales_invoice, customer, company, receivable_account)
+            payment_entry.append("references", {
+                "reference_doctype": "Sales Invoice",
+                "reference_name": invoice.name,
+                "allocated_amount": min(amount, flt(invoice.outstanding_amount)),
+            })
+
         payment_entry.insert()
 
         return payment_entry
@@ -322,6 +319,7 @@ class PaymentTransactionUpload(Document):
 
     def validate_split_payments(self):
 
+        invoices = set()
         for row in self.payment_entries:
 
             if not row.is_split_payment:
@@ -331,62 +329,101 @@ class PaymentTransactionUpload(Document):
 
                 continue
 
-            if not row.customer:
-                frappe.throw(
-                    _("Row {0}: Select Customer before splitting payment.")
-                    .format(row.idx)
-                )
-
             details = self.get_split_details(row)
+            for detail in details:
+                invoice = detail.get("sales_invoice")
+                if invoice and invoice in invoices:
+                    frappe.throw(_("Invoice {0} can only be selected once per upload.").format(invoice))
+                if invoice:
+                    invoices.add(invoice)
             row.split_payment_details = json.dumps(details)
             currency = frappe.get_cached_value("Company", self.company, "default_currency")
             row.split_amount_summary = " + ".join(
                 "{0} ({1})".format(
                     frappe.format_value(detail["amount"], {"fieldtype": "Currency", "options": currency}),
-                    detail["company"]
+                    detail["customer"]
                 ) for detail in details
             )
 
     def get_split_amounts(self, row):
         return [detail["amount"] for detail in self.get_split_details(row)]
 
+    def validate_split_invoice(self, name, customer, company, receivable_account):
+        invoice = frappe.get_doc("Sales Invoice", name)
+        invoice.check_permission("read")
+        currency = frappe.get_cached_value("Company", company, "default_currency")
+        if (invoice.docstatus != 1 or invoice.customer != customer or invoice.company != company
+            or invoice.currency != currency or invoice.debit_to != receivable_account or flt(invoice.outstanding_amount) <= 0):
+            frappe.throw(_("Invoice {0} must be submitted, outstanding and match the split customer, company and receivable account.").format(name))
+        return invoice
+
     def get_split_details(self, row):
         if not row.is_split_payment:
-            return [{"amount": flt(row.amount), "company": self.company,
-                     "receiving_account": self.receiving_account}]
+            return [{"customer": row.customer, "amount": flt(row.amount), "company": self.company,
+                     "receiving_account": row.receiving_account or self.receiving_account}]
         try:
             details = json.loads(row.split_payment_details or "[]")
         except (ValueError, TypeError):
             frappe.throw(_("Row {0}: Invalid Split Payment Details.").format(row.idx))
         if not isinstance(details, list) or len(details) < 2:
             frappe.throw(_("Row {0}: At least two split amounts are required.").format(row.idx))
+        if not row.customer:
+            frappe.throw(_("Row {0}: Select the parent Customer before splitting payment.").format(row.idx))
         precision = row.precision("amount")
         if precision is None:
             precision = 2
         source_currency = frappe.get_cached_value("Company", self.company, "default_currency")
         result = []
+        seen_invoices = set()
         for idx, detail in enumerate(details, 1):
             if not isinstance(detail, dict):
                 frappe.throw(_("Row {0}: Invalid split row.").format(row.idx))
             # Legacy amount-only splits retain their original parent routing.
             company = detail.get("company") if "company" in detail else self.company
-            account = detail.get("receiving_account") if "receiving_account" in detail else self.receiving_account
+            account = detail.get("receiving_account") if "receiving_account" in detail else (row.receiving_account or self.receiving_account)
+            customer = detail.get("customer") if "customer" in detail else row.customer
             amount = flt(detail.get("amount"), precision)
             prefix = _("Row {0}, Split {1}: ").format(row.idx, idx)
-            if not company or not account or amount <= 0:
-                frappe.throw(prefix + _("Company, Receiving Account and positive Amount are required."))
+            if not customer or not company or not account or amount <= 0:
+                frappe.throw(prefix + _("Customer and positive Amount are required."))
+            if row.receiving_account and account != row.receiving_account:
+                frappe.throw(prefix + _("This split uses a different Receiving Account. Reset the split before changing it."))
+            frappe.get_doc("Customer", customer).check_permission("read")
+            if customer != row.customer and frappe.db.get_value("Customer", customer, "custom_parent_customer") != row.customer:
+                frappe.throw(prefix + _("Customer must be the selected parent or its direct child."))
             frappe.get_doc("Company", company).check_permission("read")
             frappe.get_doc("Account", account).check_permission("read")
             account_data = frappe.db.get_value("Account", account,
-                ["company", "account_type", "is_group", "account_currency"], as_dict=True)
-            if not account_data or account_data.company != company or account_data.is_group or account_data.account_type not in ("Bank", "Cash"):
+                ["company", "account_type", "is_group", "disabled", "account_currency"], as_dict=True)
+            if not account_data or account_data.company != company or account_data.is_group or account_data.disabled or account_data.account_type not in ("Bank", "Cash"):
                 frappe.throw(prefix + _("Select a Bank or Cash ledger belonging to the split Company."))
             currency = frappe.get_cached_value("Company", company, "default_currency")
             if currency != source_currency or account_data.account_currency != currency:
                 frappe.throw(prefix + _("Split Company and Receiving Account must use the original Company currency."))
+            receivable = detail.get("receivable_account")
+            if "receivable_account" in detail:
+                if not receivable:
+                    frappe.throw(prefix + _("Select a Receivable Account."))
+                frappe.get_doc("Account", receivable).check_permission("read")
+                receivable_data = frappe.db.get_value("Account", receivable,
+                    ["company", "account_type", "is_group", "disabled", "account_currency"], as_dict=True)
+                if (not receivable_data or receivable_data.company != company or
+                    receivable_data.account_type != "Receivable" or receivable_data.is_group or
+                    receivable_data.disabled or receivable_data.account_currency != currency):
+                    frappe.throw(prefix + _("Select an active Receivable Account in the split Company and currency."))
             if self.docstatus == 1 and account_data.account_type == "Bank" and not str(row.transaction_id or "").strip():
                 frappe.throw(prefix + _("Transaction ID is mandatory for Bank transactions."))
-            result.append({"company": company, "receiving_account": account, "amount": amount})
+            split = {"customer": customer, "company": company, "receiving_account": account, "amount": amount}
+            if "receivable_account" in detail:
+                split["receivable_account"] = receivable
+            if detail.get("sales_invoice"):
+                invoice = detail["sales_invoice"]
+                if invoice in seen_invoices:
+                    frappe.throw(prefix + _("An invoice can only be selected once per transaction."))
+                seen_invoices.add(invoice)
+                self.validate_split_invoice(invoice, customer, company, receivable or get_party_account("Customer", customer, company))
+                split["sales_invoice"] = invoice
+            result.append(split)
         if flt(sum(detail["amount"] for detail in result), precision) != flt(row.amount, precision):
             frappe.throw(_("Row {0}: Total Split Amount must equal the original transaction amount.").format(row.idx))
         return result
@@ -619,40 +656,59 @@ class PaymentTransactionUpload(Document):
     def validate_mandatory_fields_before_submit(self):
         if not self.payment_entries:
             frappe.throw(_("Please add at least one payment transaction."))
-        account_type = frappe.db.get_value("Account", self.receiving_account, "account_type")
         for row in self.payment_entries:
-            if not row.customer:
+            if not row.receiving_account:
+                frappe.throw(_("Row {0}: Select a Receiving Account before submission.").format(row.idx))
+            account_type = frappe.db.get_value("Account", row.receiving_account, "account_type")
+            if not row.customer and not row.is_split_payment:
                 frappe.throw(_("Row {0}: Select Customer before submission.").format(row.idx))
-            if account_type == "Bank" and not str(row.transaction_id or "").strip():
+            if not row.is_split_payment and account_type == "Bank" and not str(row.transaction_id or "").strip():
                 frappe.throw(_("Row {0}: Transaction ID is mandatory for Bank transactions.").format(row.idx))
 
     def validate_duplicate_transactions(self):
-        # Serialize checks for the same receiving account during normal saves.
-        frappe.db.sql("SELECT name FROM `tabAccount` WHERE name = %s FOR UPDATE", (self.receiving_account,))
-        seen = set()
+        # Lock the company so overlapping split accounts cannot race on the same reference.
+        frappe.db.sql("SELECT name FROM `tabCompany` WHERE name = %s FOR UPDATE", (self.company,))
+        seen = {}
         for row in self.payment_entries:
             reference = str(row.transaction_id or "").strip()
             if not reference:
                 continue
             key = reference.lower()
-            if key in seen:
+            accounts = self.get_transaction_accounts(row, self.receiving_account)
+            if key in seen and (not accounts or not seen[key] or accounts & seen[key]):
                 frappe.throw(_("Row {0}: Duplicate Transaction ID {1}.").format(row.idx, reference))
-            seen.add(key)
+            seen[key] = seen.get(key, set()) | accounts
             duplicates = frappe.db.sql("""
-                SELECT p.name AS upload, c.idx AS row_idx
+                SELECT p.name AS upload, c.idx AS row_idx, p.receiving_account AS legacy_account,
+                       c.receiving_account, c.is_split_payment, c.split_payment_details
                 FROM `tabPayment Transaction Details` c
                 INNER JOIN `tabPayment Transaction Upload` p ON p.name = c.parent
-                WHERE p.docstatus < 2 AND p.company = %s AND p.receiving_account = %s
+                WHERE p.docstatus < 2 AND p.company = %s
                 AND LOWER(TRIM(c.transaction_id)) = %s AND p.name != %s
                 AND c.parenttype = 'Payment Transaction Upload' AND c.parentfield = 'payment_entries'
-                LIMIT 1 FOR UPDATE
-            """, (self.company, self.receiving_account, key, self.name or ""), as_dict=True)
-            if duplicates:
-                frappe.throw(_("Row {0}: Transaction ID {1} already exists in {2}, Row {3}.").format(row.idx, reference, duplicates[0].upload, duplicates[0].row_idx), title=_("Duplicate Transaction"))
+                FOR UPDATE
+            """, (self.company, key, self.name or ""), as_dict=True)
+            for duplicate in duplicates:
+                other_accounts = self.get_transaction_accounts(duplicate, duplicate.legacy_account)
+                if not accounts or not other_accounts or accounts & other_accounts:
+                    frappe.throw(_("Row {0}: Transaction ID {1} already exists in {2}, Row {3}.").format(row.idx, reference, duplicate.upload, duplicate.row_idx), title=_("Duplicate Transaction"))
+
+    def get_transaction_accounts(self, row, legacy_account=None):
+        default = row.get("receiving_account") or legacy_account
+        if row.get("is_split_payment"):
+            try:
+                details = json.loads(row.get("split_payment_details") or "[]")
+                if not isinstance(details, list) or any(not isinstance(item, dict) for item in details):
+                    return set()
+                accounts = [item.get("receiving_account") or default for item in details]
+                return set(accounts) if accounts and all(accounts) else set()
+            except (ValueError, TypeError):
+                return set()
+        return {default} if default else set()
 
     def update_transaction_review_status(self):
         for row in self.payment_entries:
             if self.get_linked_payment_entries(row.name):
                 row.review_status = "Payment Entry Created"
             else:
-                row.review_status = "Customer Matched" if row.customer else "Unidentified"
+                row.review_status = "Customer Matched" if row.customer or row.is_split_payment else "Unidentified"

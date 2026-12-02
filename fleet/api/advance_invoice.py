@@ -12,6 +12,7 @@ def create_advance_invoice(
     to_date: str,
     vehicle_rows: str | list,
     waive_subscription: bool | int | str = False,
+    company: str | None = None,
 ) -> dict:
     frappe.has_permission("Sales Invoice", "create", throw=True)
     customer_doc = frappe.get_doc("Customer", customer)
@@ -22,6 +23,7 @@ def create_advance_invoice(
 
     result = generate_customer_invoice(
         customer_id=customer_doc.name,
+        company=company,
         from_date=start_date,
         to_date=end_date,
         vehicles=vehicles,

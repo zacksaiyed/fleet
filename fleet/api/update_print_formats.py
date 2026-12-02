@@ -760,7 +760,7 @@ tr.gps-lumpsum-row td { background-color: #ffff00 !important; font-weight: bold;
     {% set decision = (item.custom_billing_decision or "") | string %}
     {% set amt = (item.amount or (item.qty * item.rate) or 0) | float %}
 
-    {% if item.item_code != "LUMPSUM-SRV-01" %}
+    {% if item.item_code != "LUMPSUM-SRV-01" and not item.custom_is_additional_charge %}
         {% if is_inst == 1 or (is_sub == 0 and is_inst == 0) %}
             {% set summary.installation_total = summary.installation_total + amt %}
         {% elif is_sub == 1 and decision == "Chargeable" %}
