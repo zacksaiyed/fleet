@@ -2126,6 +2126,8 @@ def update_job(
 
             "job_images": images_response,
 
+            "image_comment": image_comment,
+
         },
 
         "uploaded_images": uploaded,
