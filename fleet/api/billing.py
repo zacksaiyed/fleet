@@ -543,6 +543,7 @@ def _resolve_billing_dates(
     last_billed_upto = target_customer.custom_last_billed_upto_date
 
     earliest_install_date = None
+    earliest_unbilled_vehicle_date = None
     if not from_date or not to_date:
         for vehicle in linked_vehicles:
             doc = vehicle_docs[vehicle.name]
@@ -550,13 +551,17 @@ def _resolve_billing_dates(
                 if (
                     row.status == "Installed"
                     and row.item
-                    and row.date
+                    and (row.get("date_of_installation") or row.date)
                     and is_vehicle_item_chargeable(doc, row.item)
                     and not cint(row.billed)
                 ):
-                    r_date = getdate(row.date)
+                    r_date = getdate(row.get("date_of_installation") or row.date)
                     if not earliest_install_date or r_date < earliest_install_date:
                         earliest_install_date = r_date
+                    if not doc.get("custom_last_billed_upto_date") and (
+                        not earliest_unbilled_vehicle_date or r_date < earliest_unbilled_vehicle_date
+                    ):
+                        earliest_unbilled_vehicle_date = r_date
 
     if not from_date and not to_date and not last_billed_upto:
         advance_starts = [
@@ -584,6 +589,12 @@ def _resolve_billing_dates(
         else:
             invoice_start_date = current_date
         invoice_end_date = add_days(add_months(invoice_start_date, frequency_months), -1)
+        if last_billed_upto and earliest_unbilled_vehicle_date:
+            invoice_start_date = min(invoice_start_date, earliest_unbilled_vehicle_date)
+            frequency_months = (
+                (invoice_end_date.year - invoice_start_date.year) * 12
+                + invoice_end_date.month - invoice_start_date.month + 1
+            )
 
     billing_months = []
     start_y = invoice_start_date.year
