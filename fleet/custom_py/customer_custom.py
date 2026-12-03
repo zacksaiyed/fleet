@@ -35,6 +35,10 @@ def validate_customer(doc, method=None):
         old_val = old_doc.custom_customer_classification if old_doc else ""
 
         if old_val and old_val != doc.custom_customer_classification:
+            if not doc.custom_conversion_effective_date:
+                frappe.throw(_("Conversion Effective Date is required when Customer Classification changes."))
+            if not (doc.custom_conversion_reason or "").strip():
+                frappe.throw(_("Conversion Reason is required when Customer Classification changes."))
             doc.custom_previous_classification = old_val
             doc.custom_conversion_approved_by = frappe.session.user
             doc.custom_conversion_approved_on = now_datetime()
@@ -51,27 +55,41 @@ def validate_customer(doc, method=None):
     track_invoice_frequency_change(doc)
 
 
+@frappe.whitelist(methods=["POST"])
+def convert_component_price(customer: str, company: str, source: str, target: str, amount: float) -> float:
+    if customer and not customer.startswith("new-"):
+        frappe.get_doc("Customer", customer).check_permission("write")
+    else:
+        frappe.has_permission("Customer", "create", throw=True)
+    local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
+    if not local_currency or source not in ("USD", local_currency) or target not in ("USD", local_currency):
+        frappe.throw(_("Component prices support USD and the billing company's currency."))
+    if source == target:
+        return flt(amount)
+    rate = flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local"))
+    if rate <= 0:
+        frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
+    return flt(amount) * rate if source == "USD" else flt(amount) / rate
+
+
 def set_component_price_currencies(doc):
-    mode = doc.get("custom_billing_currency")
-    if not mode and doc.get("custom_parent_customer"):
-        mode = frappe.db.get_value("Customer", doc.custom_parent_customer, "custom_billing_currency")
-    company = doc.get("custom_billing_company") or frappe.defaults.get_global_default("company")
-    currency = "USD" if mode == "USD" else (
-        frappe.db.get_value("Company", company, "default_currency") if mode == "LOCAL" and company else None
-    )
     for row in doc.get("custom_customer_component_price", []):
-        if row.is_new() and not row.get("price_currency") and currency:
-            row.price_currency = currency
+        if row.is_new() and not row.get("price_currency"):
+            row.price_currency = "ZMW"
 
 
 def set_component_default_prices(doc):
     rows = doc.get("custom_customer_component_price", [])
     models = list({row.model for row in rows if row.model})
-    prices = dict(frappe.get_all(
-        "Item Model", filters={"name": ["in", models]}, fields=["name", "price"], as_list=True
-    )) if models else {}
+    details = {model.name: model for model in frappe.get_all(
+        "Item Model", filters={"name": ["in", models]}, fields=["name", "price", "item_type", "brand", "price_currency"]
+    )} if models else {}
     for row in rows:
-        row.default_price = flt(prices.get(row.model))
+        model = details.get(row.model) or {}
+        row.default_price = flt(model.get("price"))
+        row.default_price_currency = model.get("price_currency")
+        row.item_type = model.get("item_type")
+        row.brand = model.get("brand")
 
 
 def on_update(doc, method=None):
@@ -288,14 +306,14 @@ def sync_vehicle_component_prices(doc, method=None):
         return
     items = frappe.get_all(
         "Item", filters={"name": ["in", list(installed)]},
-        fields=["name", "custom_model", "custom_default_billing_price"],
+        fields=["name", "custom_model", "custom_default_billing_price", "custom_default_billing_currency"],
     )
     models = list({item.custom_model for item in items if item.custom_model})
     if not models:
         return
-    prices = dict(frappe.get_all(
-        "Item Model", filters={"name": ["in", models]}, fields=["name", "price"], as_list=True
-    ))
+    prices = {row.name: row for row in frappe.get_all(
+        "Item Model", filters={"name": ["in", models]}, fields=["name", "price", "price_currency"]
+    )}
     frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (doc.custom_customer,))
     customer = frappe.get_doc("Customer", doc.custom_customer)
     existing = {row.model for row in customer.get("custom_customer_component_price", [])}
@@ -307,8 +325,9 @@ def sync_vehicle_component_prices(doc, method=None):
         installation = installed[item.name]
         customer.append("custom_customer_component_price", {
             "model": model,
-            "default_price": flt(prices[model]),
-            "customer_price": flt(item.custom_default_billing_price) or flt(prices[model]),
+            "default_price": flt(prices[model].price),
+            "customer_price": flt(item.custom_default_billing_price) or flt(prices[model].price),
+            "price_currency": (item.custom_default_billing_currency if flt(item.custom_default_billing_price) else prices[model].price_currency) or "ZMW",
             "effective_from": installation.get("date_of_installation") or installation.date or today(),
             "last_vehicle": doc.name,
         })

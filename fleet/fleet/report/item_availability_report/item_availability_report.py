@@ -27,7 +27,7 @@ def get_columns():
             "fieldname": "item_type",
             "label": "Item Type",
             "fieldtype": "Link",
-            "options": "Item Type",
+            "options": "Item Group",
             "width": 140,
             "align": "left"
         },

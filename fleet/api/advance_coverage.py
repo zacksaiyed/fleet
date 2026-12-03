@@ -2,7 +2,7 @@ import frappe
 from frappe.utils import add_days, getdate
 
 
-def get_annual_advance_coverage(vehicle, paid_only: bool = False) -> list:
+def get_annual_advance_coverage(vehicle, paid_only: bool = False, company: str | None = None) -> list:
     return frappe.db.sql(
         """SELECT DISTINCT invoice.name,
                   COALESCE(invoice.custom_billing_start_date, invoice.custom_billing_from) AS start_date,
@@ -10,6 +10,7 @@ def get_annual_advance_coverage(vehicle, paid_only: bool = False) -> list:
            FROM `tabSales Invoice` invoice
            JOIN `tabVehicle Invoice Detail` detail ON detail.parent = invoice.name
            WHERE invoice.docstatus = 1 AND IFNULL(invoice.is_return, 0) = 0
+             AND (%(company)s IS NULL OR invoice.company = %(company)s)
              AND detail.parenttype = 'Sales Invoice'
              AND detail.parentfield = 'custom_advance_vehicle_details'
              AND detail.vehicle = %(vehicle)s AND detail.advance_months >= 12
@@ -18,7 +19,7 @@ def get_annual_advance_coverage(vehicle, paid_only: bool = False) -> list:
              AND COALESCE(invoice.custom_billing_start_date, invoice.custom_billing_from) IS NOT NULL
              AND COALESCE(invoice.custom_billing_end_date, invoice.custom_billing_to) IS NOT NULL
            ORDER BY start_date, invoice.name""",
-        {"vehicle": vehicle.name, "customer": vehicle.custom_customer, "paid_only": int(paid_only)},
+        {"vehicle": vehicle.name, "customer": vehicle.custom_customer, "paid_only": int(paid_only), "company": company},
         as_dict=True,
     )
 

@@ -100,6 +100,9 @@ def task_action(task, action, technician=None, reject_comment=None):
 		doc.status = "In Progress"
 		msg = "Task started."
 	elif action == "reassign":
+		from fleet.apis.task import require_admin
+
+		require_admin()
 		if doc.status not in ("Open", "Accepted", "In Progress", "Rejected"):
 			frappe.throw(
 				"Task must be Open, Accepted, In Progress or Rejected to assign/reassign."

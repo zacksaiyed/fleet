@@ -211,9 +211,8 @@ def get_my_warehouse_inventory():
     groups_list = list(groups.values())
 
     # Build summary from ALL item types, not just those with stock
-    all_item_types = frappe.db.get_all(
-        "Item Type", fields=["name as item_type", "icon"], order_by="name"
-    )
+    from fleet.apis.item_group_types import get_item_group_types
+    all_item_types = get_item_group_types()
     summary = [
         {
             "item_type": it.item_type,

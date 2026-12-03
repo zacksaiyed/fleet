@@ -1114,7 +1114,7 @@ def add_vehicle_item(vehicle=None, item=None, item_type=None, status=None):
 @frappe.whitelist()
 def get_item_type():
 
-    item_type = frappe.db.get_all("Item Type",pluck="name")
+    item_type = frappe.db.get_all("Item Group", filters={"is_group": 0}, pluck="name")
 
     return item_type
 

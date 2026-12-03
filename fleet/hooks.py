@@ -45,6 +45,8 @@ app_home = "/fleet-track"
 
 # include js in doctype views
 
+after_install = "fleet.patches.map_item_types_to_item_groups.execute"
+
 doctype_js = {
   "Task"        : "public/js/task.js",
   "User"        : "public/js/user.js",
@@ -169,6 +171,9 @@ override_doctype_class = {
 # Hook on document methods and events
 
 doc_events = {
+    "Address": {
+        "on_update": "fleet.custom_py.address.sync_customer_email_2",
+    },
 
     
     "User": {
@@ -238,6 +243,7 @@ doc_events = {
 
     "Item": {
         "before_insert": "fleet.override.item.generate_item_details",
+        "before_validate": "fleet.override.item.set_item_group_from_type",
         "on_update": "fleet.override.item.on_item_update"
     },
     "Item Model": {
@@ -259,6 +265,7 @@ doc_events = {
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
         "validate": [
             "fleet.api.billing.sync_additional_charges",
+            "fleet.api.billing.clear_installation_rate_codes",
             "fleet.api.billing.process_sales_invoice_vehicle_logic",
             "fleet.api.advance_outstanding.update_summary"
         ],

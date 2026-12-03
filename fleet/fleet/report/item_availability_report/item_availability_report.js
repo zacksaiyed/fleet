@@ -4,7 +4,7 @@ frappe.query_reports["Item Availability Report"] = {
 			fieldname: "item_type",
 			fieldtype: "Link",
 			label: __("Item Type"),
-			options: "Item Type",
+			options: "Item Group",
 		},
 		{
 			fieldname: "brand",

@@ -53,3 +53,7 @@ fleet.patches.remove_customer_partial_billing_checkbox
 fleet.patches.remove_customer_empty_column
 fleet.patches.backfill_component_price_currency
 fleet.patches.fix_final_invoice_notification_event
+fleet.patches.map_item_types_to_item_groups
+fleet.patches.backfill_component_item_type_brand
+fleet.patches.backfill_item_model_currency
+fleet.patches.backfill_item_billing_currency

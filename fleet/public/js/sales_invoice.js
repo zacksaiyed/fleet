@@ -41,21 +41,6 @@ frappe.ui.form.on('Sales Invoice', {
         keep_fleet_section_open(frm);
     },
 
-    // ==============================================================
-    // CUSTOMER UPDATE ON SAVE (Draft me hi update ho jayega)
-    // ==============================================================
-    after_save: function(frm) {
-        if (frm.doc.customer && frm.doc.custom_billing_end_date && !frm.doc.custom_is_advance_payment && !frm.doc.custom_partial_invoice) {
-            frappe.db.set_value('Customer', frm.doc.customer, 'custom_last_billed_upto_date', frm.doc.custom_billing_end_date)
-                .then(() => {
-                    frappe.show_alert({
-                        message: __('Customer Last Billed Upto Date updated successfully.'),
-                        indicator: 'green'
-                    });
-                });
-        }
-    },
-
     customer: function (frm) {
         if (frm.doc.customer) {
             frm.trigger('split_vehicles_directly_from_items');
@@ -1322,6 +1307,30 @@ frappe.ui.form.on('Sales Invoice', {
 // 6. CHILD TABLE EVENTS (GLOBAL RATE CONTROL FOR INSTALLATION & SUBSCRIPTION)
 // ==============================================================
 frappe.ui.form.on('Sales Invoice Item', {
+    async custom_rate_code(frm, cdt, cdn) {
+        const row = frappe.get_doc(cdt, cdn);
+        const rate_code = row.custom_rate_code;
+        if (!rate_code || !row.custom_is_subscription || row.custom_is_installation || frm.doc.docstatus !== 0) return;
+        if (frm.is_new() || row.__islocal) {
+            frappe.msgprint(__("Save the invoice item before changing its rate code."));
+            return;
+        }
+        const old_original = flt(row.custom_original_rate);
+        const old_final = flt(row.custom_final_rate);
+        const ratio = old_original > 0 ? old_final / old_original : 1;
+        const response = await frappe.call({
+            method: "fleet.api.billing.get_invoice_rate_code_price",
+            args: { invoice: frm.doc.name, item: row.name, rate_code },
+        });
+        if (row.custom_rate_code !== rate_code) return;
+        const rate = flt(response.message?.rate);
+        const is_waived = row.custom_waived || ["Waived", "Non Chargeable", "Under Warranty"].includes(row.custom_billing_decision);
+        const final_rate = is_waived ? 0 : flt(rate * ratio, precision("rate", row));
+        await frappe.model.set_value(cdt, cdn, "custom_original_rate", rate);
+        await frappe.model.set_value(cdt, cdn, "custom_final_rate", final_rate);
+        await frappe.model.set_value(cdt, cdn, "price_list_rate", rate);
+        await frappe.model.set_value(cdt, cdn, "rate", final_rate);
+    },
     item_code: function (frm, cdt, cdn) {
         frm.trigger('split_vehicles_directly_from_items');
     },
@@ -1441,6 +1450,11 @@ function get_month_abbreviation(month) {
     return month_names[parseInt(month, 10) - 1] || '';
 }
 
+function get_billing_month_number(label) {
+    const month = (label || '').trim().slice(0, 3).toLowerCase();
+    return ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(month) + 1;
+}
+
 function get_full_month_name(label_or_key) {
     if (!label_or_key) return "";
     let str = label_or_key.toLowerCase();
@@ -1556,6 +1570,7 @@ function update_item_decision(frm, device_no, reg_no, month_label, decision, veh
         existing_row = frm.add_child("items");
         existing_row.custom_registration_number = reg_no;
         existing_row.custom_billing_month_label = get_full_month_name(month_label);
+        existing_row.custom_custom_biling_month = get_billing_month_number(month_label);
         existing_row.qty = 1;
         existing_row.custom_is_subscription = 1;
 
@@ -1625,6 +1640,7 @@ function manage_subscription_item(frm, is_checked, device_no, reg_no, month_labe
 
         new_row.custom_registration_number = reg_no;
         new_row.custom_billing_month_label = get_full_month_name(month_label);
+        new_row.custom_custom_biling_month = get_billing_month_number(month_label);
         new_row.qty = 1;
 
         if (vehicle_type) {
@@ -1868,27 +1884,46 @@ function handle_additional_charge_item_change(frm, cdt, cdn) {
 		return;
 	}
 
+	const selected_item = row.charge_item;
+	const company = frm.doc.company;
+	const previous_account = row.income_account;
+	const previous_amount = row.amount;
+	const invoice_currency = frm.doc.currency;
+	const conversion_rate = flt(frm.doc.conversion_rate);
 	frappe.call({
 		method: 'frappe.client.get',
 		args: {
 			doctype: 'Item',
-			name: row.charge_item
+			name: selected_item
 		},
-		callback: function(r) {
-			if (!r.message) return;
+		callback: async function(r) {
+			if (!r.message || row.charge_item !== selected_item || frm.doc.company !== company || row.income_account !== previous_account) return;
 			const item = r.message;
+            const company_info = company ? await frappe.db.get_value('Company', company, 'default_currency') : null;
+            const base_currency = company_info?.message?.default_currency;
+            const source_currency = item.custom_default_billing_currency;
+            if (row.charge_item !== selected_item || frm.doc.company !== company || frm.doc.currency !== invoice_currency || flt(frm.doc.conversion_rate) !== conversion_rate) return;
+            if (row.amount === previous_amount && item.custom_default_billing_price) {
+                let amount = flt(item.custom_default_billing_price);
+                if (source_currency !== invoice_currency) {
+                    if (!base_currency || !source_currency || conversion_rate <= 0 ||
+                        ![base_currency, invoice_currency].includes(source_currency)) {
+                        frappe.msgprint(__('Cannot convert the item price. Check its currency and the invoice exchange rate.'));
+                        return;
+                    }
+                    amount = source_currency === base_currency ? amount / conversion_rate : amount * conversion_rate;
+                }
+                await frappe.model.set_value(cdt, cdn, 'amount', flt(amount, precision('amount', row)));
+            }
 
-			const default_row = (item.item_defaults || []).find(d => d.company === frm.doc.company);
+			const default_row = (item.item_defaults || []).find(d => d.company === company);
 			if (default_row && default_row.income_account) {
 				frappe.model.set_value(cdt, cdn, 'income_account', default_row.income_account);
-			} else {
-				frappe.model.set_value(cdt, cdn, 'income_account', '');
-				frappe.msgprint(
-					__('Selected charge item {0} does not have a Default Income Account mapped for company {1}.', [
-						row.charge_item,
-						frm.doc.company
-					])
-				);
+			} else if (company) {
+				const result = await frappe.db.get_value('Company', company, 'default_income_account');
+				if (row.charge_item === selected_item && frm.doc.company === company && row.income_account === previous_account) {
+					frappe.model.set_value(cdt, cdn, 'income_account', result.message?.default_income_account || '');
+				}
 			}
 		}
 	});
@@ -1901,6 +1936,12 @@ function validate_additional_charge_amount(cdt, cdn) {
 		frappe.throw(__('Additional Charge amount must be greater than zero.'));
 	}
 }
+
+frappe.ui.form.on('Sales Invoice', {
+    conversion_rate(frm) {
+        frm.set_value('custom_base_lumpsum_amount', flt(frm.doc.custom_lumpsum_amount) * flt(frm.doc.conversion_rate || 1));
+    }
+});
 
 frappe.ui.form.on('Additional Charge', {
 	charge_item: function(frm, cdt, cdn) {
@@ -1918,4 +1959,5 @@ frappe.ui.form.on('Additional Charge', {
 function update_lumpsum_amount(frm) {
 	const total = (frm.doc.custom_additional_charges || []).reduce((sum, row) => sum + flt(row.amount), 0);
 	frm.set_value('custom_lumpsum_amount', total);
+	frm.set_value('custom_base_lumpsum_amount', total * flt(frm.doc.conversion_rate || 1));
 }

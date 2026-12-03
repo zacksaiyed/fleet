@@ -354,7 +354,6 @@ def on_update_vehicle(doc, _method=None):
         create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
 
     sync_gps_installation_status_logs(doc)
-    sync_customer_last_billed_upto_date(doc)
 
     if _is_data_import(doc):
         customer_warehouse = frappe.db.get_value(

@@ -40,7 +40,7 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Item Type",
-   "options": "Item Type",
+   "options": "Item Group",
    "read_only": 1
   },
   {

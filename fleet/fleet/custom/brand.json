@@ -45,7 +45,7 @@
    "name": "Brand-custom_item_type",
    "no_copy": 0,
    "non_negative": 0,
-   "options": "Item Type",
+   "options": "Item Group",
    "owner": "Administrator",
    "permlevel": 0,
    "placeholder": null,
