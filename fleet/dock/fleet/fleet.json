@@ -1,0 +1,17 @@
+{
+ "app": "fleet",
+ "doctype": "Dock",
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "truck",
+   "link_to": "Fleet",
+   "link_type": "Sidebar",
+   "title": "Fleet Track"
+  }
+ ],
+ "name": "fleet",
+ "standard": 1,
+ "user": ""
+}
