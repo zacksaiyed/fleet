@@ -1,0 +1,18 @@
+{
+ "app": "fleet",
+ "doctype": "Sidebar",
+ "header_icon": "truck",
+ "items": [
+  {
+   "type": "Link",
+   "label": "Fleet Track",
+   "link_type": "Workspace",
+   "link_to": "Fleet Track",
+   "icon": "truck"
+  }
+ ],
+ "module": "Fleet",
+ "name": "Fleet",
+ "standard": 1,
+ "title": "Fleet"
+}

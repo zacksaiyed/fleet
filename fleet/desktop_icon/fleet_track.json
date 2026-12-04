@@ -1,0 +1,13 @@
+{
+ "app": "fleet",
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon": "truck",
+ "icon_type": "Link",
+ "label": "Fleet Track",
+ "link_to": "Fleet Track",
+ "link_type": "Workspace Sidebar",
+ "name": "Fleet Track",
+ "roles": [],
+ "standard": 1
+}

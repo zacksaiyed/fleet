@@ -4,7 +4,17 @@ app_publisher = "XBarq Technologies"
 app_description = "Fleet Management"
 app_email = "info@xbarq.in"
 app_license = "mit"
-app_home = "/fleet-track"
+app_home = "/desk/fleet-track"
+app_logo_url = "/assets/fleet/images/gps-svgrepo-com.svg"
+
+add_to_apps_screen = [
+    {
+        "name": app_name,
+        "logo": app_logo_url,
+        "title": app_title,
+        "route": app_home,
+    }
+]
 
 # Apps
 # ------------------
@@ -81,7 +91,7 @@ doctype_list_js = {
 # ----------
 
 # application home page (will override Website Settings)
-home_page = "app/fleet-track"
+home_page = "login"
 
 # website user home page (by Role)
 # role_home_page = {
