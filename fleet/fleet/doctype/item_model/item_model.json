@@ -8,6 +8,7 @@
  "field_order": [
   "item_type",
   "brand",
+  "price_currency",
   "price",
   "model"
  ],
@@ -16,7 +17,7 @@
    "fieldname": "item_type",
    "fieldtype": "Link",
    "label": "Item Type",
-   "options": "Item Type"
+   "options": "Item Group"
   },
   {
    "fieldname": "brand",
@@ -26,10 +27,19 @@
    "options": "Brand"
   },
   {
+   "default": "ZMW",
+   "fieldname": "price_currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
    "default": "250",
    "fieldname": "price",
    "fieldtype": "Currency",
-   "label": "Price"
+   "label": "Price",
+   "options": "price_currency"
   },
   {
    "fieldname": "model",

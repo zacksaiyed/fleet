@@ -659,32 +659,17 @@ frappe.ui.form.on("Job", {
 
 		// SUPPORT TEAM ONLY
 		if (is_support) {
-			if (status === "In Review") {
+			if (["Pending", "In Progress", "In Review"].includes(status)) {
 				frm.add_custom_button(__("Complete"), () => {
-					const proceed = () => {
-						if (["Installation", "Checkup", "Accessory", "Re-Installation", "Swap"].includes(frm.doc.task_type)) {
-							frappe.call({
-								method: "fleet.fleet.doctype.job.job.validate_installation_requirements",
-								args: { job: frm.doc.name },
-								freeze: true,
-								freeze_message: __("Validating requirements..."),
-								callback(r) {
-									if (r.exc) return;
-									_job_action_with_comment(frm, "complete", __("Completion Comment"), "completion_comment");
-								}
-							});
-						} else {
-							_job_action_with_comment(frm, "complete", __("Completion Comment"), "completion_comment");
-						}
-					};
-
 					if (frm.is_dirty()) {
-						frm.save(null, proceed);
-					} else {
-						proceed();
+						frappe.msgprint(__("Save your changes before completing this job."));
+						return;
 					}
-				}).removeClass("btn-default btn-secondary").addClass("btn-success").css("background-color", "#28a745").css("border-color", "#28a745").css("color", "#fff");
+					_job_action_with_comment(frm, "complete_direct", __("Completion Comment"), "completion_comment");
+				}).removeClass("btn-default btn-secondary").addClass("btn-success");
+			}
 
+			if (status === "In Review") {
 				frm.add_custom_button(__("Mark as Pending"), () =>
 					_job_action(frm, "mark_pending")
 				).removeClass("btn-default").addClass("btn-warning");
@@ -839,7 +824,7 @@ function set_get_queries(frm){
 function _job_action_with_comment(frm, action, label, field) {
     let prompt_fields = [];
 
-    if (action === "complete") {
+    if (["complete", "complete_direct"].includes(action)) {
         prompt_fields.push({
             fieldtype: "Link",
             fieldname: "branch",
@@ -860,7 +845,7 @@ function _job_action_with_comment(frm, action, label, field) {
         fieldtype: "Small Text",
         fieldname: "comment",
         label: label,
-        reqd: 1
+        reqd: action !== "complete_direct"
     });
 
     let d = frappe.prompt(
@@ -872,7 +857,7 @@ function _job_action_with_comment(frm, action, label, field) {
         __("Submit")
     );
 
-    if (action === "complete" && d && d.fields_dict && d.fields_dict["branch"]) {
+    if (["complete", "complete_direct"].includes(action) && d && d.fields_dict && d.fields_dict["branch"]) {
         d.fields_dict["branch"].get_query = function() {
             return {
                 filters: {
@@ -1405,6 +1390,19 @@ function _toggle_replace_against(frm) {
 		}
 
 		if (!grid) return;
+
+		if (!grid._fleet_columns_patched) {
+			const setup_user_columns = grid.setup_user_defined_columns.bind(grid);
+			grid.setup_user_defined_columns = function () {
+				setup_user_columns();
+				if (frm.doc.task_type !== "Checkup" || !this.user_defined_columns.length) return;
+				const field = this.fields_map.replace_against;
+				if (!field) return;
+				this.user_defined_columns = this.user_defined_columns.filter(col => col.fieldname !== "replace_against");
+				this.user_defined_columns.unshift(field);
+			};
+			grid._fleet_columns_patched = true;
+		}
 
 		// 1. Update docfield properties on the grid and meta
 		grid.update_docfield_property("replace_against", "hidden", is_checkup ? 0 : 1);

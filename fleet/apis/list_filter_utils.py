@@ -30,6 +30,7 @@ FILTER_FIELDS = {
     ],
     "Job": [
         ("Status", "Job", ("status",), "values"),
+        ("Last Updated On", "Job", ("modified",), "date"),
         ("Created On", "Job", ("creation",), "date"),
         ("Customer", "Job", ("customer",), "values"),
         ("Vehicle Number", "Job", ("vehicle_number",), "values"),

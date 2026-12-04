@@ -1,0 +1,38 @@
+{
+ "doctype": "Payment Entry",
+ "custom_fields": [
+  {
+   "dt": "Payment Entry",
+   "fieldname": "custom_payment_transaction_upload",
+   "fieldtype": "Link",
+   "label": "Payment Transaction Upload",
+   "name": "Payment Entry-custom_payment_transaction_upload",
+   "options": "Payment Transaction Upload",
+   "insert_after": "reference_date",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "dt": "Payment Entry",
+   "fieldname": "custom_payment_transaction_details",
+   "fieldtype": "Data",
+   "label": "Payment Transaction Details",
+   "name": "Payment Entry-custom_payment_transaction_details",
+   "insert_after": "custom_payment_transaction_upload",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "dt": "Payment Entry",
+   "fieldname": "custom_original_amount",
+   "fieldtype": "Currency",
+   "label": "Original Transaction Amount",
+   "name": "Payment Entry-custom_original_amount",
+   "insert_after": "custom_payment_transaction_details",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

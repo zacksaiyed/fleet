@@ -132,7 +132,7 @@ class Job(Document):
 		self.validate_swap_vehicle()
 
 		if self.status == "Completed":
-			if not self.completion_comment:
+			if not self.completion_comment and not self.flags.direct_complete:
 				frappe.throw("Completion comment is mandatory before marking a Job as Completed.")
 			self._validate_installation_job_requirements()
 
@@ -1544,13 +1544,19 @@ class Job(Document):
 				"attached_to_name":    vehicle_number,
 			}):
 				continue
-			frappe.get_doc({
-				"doctype":             "File",
-				"file_url":            row.image,
-				"attached_to_doctype": "Vehicle",
-				"attached_to_name":    vehicle_number,
-				"is_private":          0,
-			}).insert(ignore_permissions=True)
+			try:
+				frappe.get_doc({
+					"doctype":             "File",
+					"file_url":            row.image,
+					"attached_to_doctype": "Vehicle",
+					"attached_to_name":    vehicle_number,
+					"is_private":          0,
+				}).insert(ignore_permissions=True)
+			except FileNotFoundError:
+				frappe.logger("fleet").warning(
+					"Skipping missing image %s while attaching Job %s images to Vehicle %s",
+					row.image, self.name, vehicle_number,
+				)
 
 	def _update_customer_component_price(self):
 		if not self.customer or not self.item_installed_removed:
@@ -1559,6 +1565,10 @@ class Job(Document):
 		try:
 			frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (self.customer,))
 			customer = frappe.get_doc("Customer", self.customer)
+			company = customer.get("custom_billing_company") or frappe.defaults.get_global_default("company")
+			price_currency = frappe.db.get_value("Company", company, "default_currency") if company else None
+			if not price_currency:
+				frappe.throw("Set a default currency on the customer's billing company before adding component prices.")
 			updated = False
 			for row in self.item_installed_removed:
 				if row.installed_or_removed != "Installed":
@@ -1567,7 +1577,7 @@ class Job(Document):
 				item_doc = frappe.db.get_value(
 					"Item",
 					row.item,
-					["custom_model", "custom_default_billing_price", "brand", "item_name"],
+					["custom_model", "custom_default_billing_price", "custom_default_billing_currency", "brand", "item_name"],
 					as_dict=True
 				) or {}
 
@@ -1583,7 +1593,8 @@ class Job(Document):
 				item_price = flt(item_doc.get("custom_default_billing_price") or 0)
 				model_price = 0
 				if frappe.db.exists("DocType", "Item Model"):
-					model_price = flt(frappe.db.get_value("Item Model", model, "price") or 0)
+					model_details = frappe.db.get_value("Item Model", model, ["price", "price_currency"], as_dict=True) or {}
+					model_price = flt(model_details.get("price") or 0)
 
 				default_price = model_price or item_price
 				customer_price = item_price or model_price
@@ -1598,7 +1609,8 @@ class Job(Document):
 					"effective_from": self.completed_on_support or nowdate(),
 					"last_vehicle": self.vehicle_number,
 					"last_job": self.name,
-					"customer_price": customer_price
+					"customer_price": customer_price,
+					"price_currency": (model_details.get("price_currency") or price_currency) if not item_price and model_price else (item_doc.get("custom_default_billing_currency") or price_currency),
 				})
 				updated = True
 
@@ -1940,15 +1952,20 @@ def job_action(job, action, comment=None, comment_field=None, hold_until_date=No
 		doc.hold_until = None
 		msg = "Job reopened to Pending."
 
-	elif action == "complete":
-		if doc.status != "In Review":
-			frappe.throw("Job must be In Review to Complete.")
+	elif action in ("complete", "complete_direct"):
+		allowed_statuses = ("Pending", "In Progress", "In Review") if action == "complete_direct" else ("In Review",)
+		if doc.status not in allowed_statuses:
+			frappe.throw("Job must be {0} to Complete.".format(" or ".join(allowed_statuses)))
 		if not is_support:
 			frappe.throw("Only Support Team can complete a job.")
 		doc._validate_installation_job_requirements()
-		if not comment:
+		if action == "complete_direct":
+			doc.flags.ignore_mandatory = True
+			doc.flags.direct_complete = True
+		elif not comment:
 			frappe.throw("Completion comment is required.")
-		doc.completion_comment      = comment
+		if comment:
+			doc.completion_comment = comment
 		doc.status                  = "Completed"
 		doc.completed_by_support    = frappe.session.user
 		doc.completed_on_support    = now()

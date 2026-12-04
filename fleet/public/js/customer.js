@@ -1,5 +1,21 @@
+function update_conversion_requirements(frm) {
+    const original = frm.original_customer_classification;
+    const classification_changed = original && frm.doc.custom_customer_classification !== original;
+    const company_changed = frm.original_billing_company &&
+        frm.doc.custom_billing_company !== frm.original_billing_company;
+    const required = !frm.is_new() && Boolean(original && (classification_changed || company_changed));
+    frm.toggle_reqd("custom_conversion_effective_date", required);
+    frm.toggle_reqd("custom_conversion_reason", required);
+}
+
 frappe.ui.form.on("Customer", {
     refresh(frm) {
+        for (const row of frm.doc.custom_customer_component_price || []) {
+            row.__previous_price_currency = row.price_currency || "ZMW";
+        }
+        frm.original_customer_classification = frm.doc.custom_customer_classification;
+        frm.original_billing_company = frm.doc.custom_billing_company;
+        update_conversion_requirements(frm);
         frm.set_query("branch", "branches", function() {
             let customers = [frm.doc.name];
             if (frm.doc.custom_parent_customer) {
@@ -35,11 +51,6 @@ frappe.ui.form.on("Customer", {
         frm.tpin_validated = false;
 
         // ====================================================
-        // UPDATE: Page load hone par purani rows lock karein
-        // ====================================================
-        lock_saved_rows(frm);
-
-        // ====================================================
         // NAYA CODE: Vehicle Activity Pagination Setup
         // ====================================================
         if (!frm.is_new()) {
@@ -52,6 +63,14 @@ frappe.ui.form.on("Customer", {
     //         load_vehicle_activities(frm); 
     //     }
     // },
+
+    custom_customer_classification(frm) {
+        update_conversion_requirements(frm);
+    },
+
+    custom_billing_company(frm) {
+        update_conversion_requirements(frm);
+    },
 
     before_save: function(frm) {
         let old_val = frm.doc.__old_invoice_frequency;
@@ -149,74 +168,6 @@ frappe.ui.form.on("Customer", {
     }
 });
 
-// =====================================================================
-// UPDATE: Child table events (Add row & Expand row)
-// =====================================================================
-frappe.ui.form.on("Customer Component Price", {
-    // Jab naya row add ho tab check karein
-    custom_customer_component_price_add: function(frm, cdt, cdn) {
-        lock_saved_rows(frm);
-    },
-    // Jab user purani row ko expand (Editing Row #...) kare
-    form_render: function(frm, cdt, cdn) {
-        let row = frappe.get_doc(cdt, cdn);
-        if (!row.__islocal) {
-            setTimeout(() => {
-                $('.grid-row-form input, .grid-row-form select, .grid-row-form textarea').prop('disabled', true);
-                $('.grid-row-form .form-group').css('pointer-events', 'none');
-                frappe.show_alert({message: "Saved rows cannot be edited.", indicator: "orange"});
-            }, 100);
-        }
-    }
-});
-
-// =====================================================================
-// UPDATE: 100% Working DOM-Based Row Locker (Exact Fieldname use kiya)
-// =====================================================================
-function lock_saved_rows(frm) {
-    // Screenshot ke hisaab se exact fieldname 'custom_customer_component_price' hai
-    let child_fieldname = 'custom_customer_component_price'; 
-    
-    let freeze_rows = function() {
-        if (frm.fields_dict[child_fieldname] && frm.fields_dict[child_fieldname].grid) {
-            let grid = frm.fields_dict[child_fieldname].grid;
-            grid.grid_rows.forEach(row => {
-                // Agar row database me saved hai (purani row hai)
-                if (row.doc && !row.doc.__islocal) {
-                    if (row.wrapper) {
-                        let $row = $(row.wrapper);
-                        // Sabhi input fields disable kar dein
-                        $row.find('input, select, textarea').prop('disabled', true);
-                        // Edit icon (pencil) aur checkmark chhupa dein
-                        $row.find('.edit-grid-row, .grid-row-check').hide();
-                        // Row par koi bhi click kaam nahi karega, complete freeze
-                        $row.css({
-                            'pointer-events': 'none', 
-                            // 'background-color': '#f8f9fa' // Thoda grey background
-                        });
-                    }
-                }
-            });
-        }
-    };
-
-    // Form khulte hi thodi der me lock lagayein
-    setTimeout(freeze_rows, 500);
-
-    // ERPNext me grid scroll ya data add karne par re-render hota hai. 
-    // Isliye hum native render event ko override karke lock wapas laga rahe hain.
-    let grid = frm.fields_dict[child_fieldname].grid;
-    if (grid && !grid.__freeze_binded) {
-        let original_render = grid.render;
-        grid.render = function() {
-            original_render.apply(this, arguments); // Standard render chalne dein
-            setTimeout(freeze_rows, 100); // Render hone ke turant baad lock wapas lagayein
-        };
-        grid.__freeze_binded = true; // Flag taaki ek hi baar bind ho
-    }
-}
-// =====================================================================
-
 frappe.ui.form.on("Customer Branch Details", {
     branches_add(frm) {
         setup_invoice_generation_mode(frm);
@@ -264,17 +215,40 @@ function show_vehicle_invoice_dialog(frm) {
             frappe.call({
                 method: "fleet.api.billing.get_default_billing_start_date",
                 args: { customer_id: frm.doc.name },
-                callback: function(r) {
+                callback: async function(r) {
                     let default_from_date = r.message || "";
+                    let invoice_frequency = cint(frm.doc.custom_invoice_frequency_months) || 1;
+                    if (frm.doc.custom_parent_customer) {
+                        const parent = await frappe.db.get_value("Customer", frm.doc.custom_parent_customer, "custom_invoice_frequency_months");
+                        invoice_frequency = cint(parent.message?.custom_invoice_frequency_months) || invoice_frequency;
+                    }
+                    let d;
+                    function update_vehicle_invoice_end_date() {
+                        if (!d) return;
+                        const from_date = d.get_value("from_date");
+                        if (!from_date) return;
+                        const months = invoice_frequency;
+                        const cycle_start = frm.doc.custom_ignore_billing_cycle ? from_date : `${from_date.slice(0, 7)}-01`;
+                        d.set_value("to_date", frappe.datetime.add_days(frappe.datetime.add_months(cycle_start, months), -1));
+                    }
                     
-                    let d = new frappe.ui.Dialog({
+                    d = new frappe.ui.Dialog({
                         title: __("Create Vehicle Invoice"),
                         fields: [
+                            {
+                                label: __("Company"),
+                                fieldname: "company",
+                                fieldtype: "Link",
+                                options: "Company",
+                                default: frm.doc.custom_billing_company || frappe.defaults.get_user_default("Company"),
+                                reqd: 1
+                            },
                             {
                                 label: __("Bill From Date"),
                                 fieldname: "from_date",
                                 fieldtype: "Date",
                                 default: default_from_date,
+                                onchange: update_vehicle_invoice_end_date,
                                 reqd: 1
                             },
                             {
@@ -359,6 +333,7 @@ function show_vehicle_invoice_dialog(frm) {
                                 method: "fleet.api.billing.generate_customer_invoice",
                                 args: {
                                     customer_id: frm.doc.name,
+                                    company: values.company,
                                     from_date: values.from_date,
                                     to_date: values.to_date,
                                     vehicles: selected_vehicles,
@@ -384,6 +359,7 @@ function show_vehicle_invoice_dialog(frm) {
                             });
                         }
                     });
+                    update_vehicle_invoice_end_date();
                     
                     d.show();
                     setTimeout(() => {
@@ -418,6 +394,14 @@ function show_advance_invoice_dialog(frm) {
                 size: "extra-large",
                 fields: [
                     {
+                        fieldname: "company",
+                        fieldtype: "Link",
+                        options: "Company",
+                        label: __("Company"),
+                        default: frm.doc.custom_billing_company || frappe.defaults.get_user_default("Company"),
+                        reqd: 1
+                    },
+                    {
                         fieldname: "from_date",
                         fieldtype: "Date",
                         label: __("From Date"),
@@ -437,6 +421,12 @@ function show_advance_invoice_dialog(frm) {
                         fieldtype: "Date",
                         label: __("To Date"),
                         reqd: 1
+                    },
+                    {
+                        fieldname: "vat_applicable",
+                        fieldtype: "Check",
+                        label: __("Apply VAT"),
+                        default: frm.doc.custom_vat_applicable ? 1 : 0
                     },
                     {
                         fieldname: "waive_subscription",
@@ -489,9 +479,11 @@ function show_advance_invoice_dialog(frm) {
                         type: "POST",
                         args: {
                             customer: frm.doc.name,
+                            company: values.company,
                             from_date: values.from_date,
                             to_date: values.to_date,
                             waive_subscription: values.waive_subscription,
+                            vat_applicable: values.vat_applicable ? 1 : 0,
                             vehicle_rows: rows
                         },
                         freeze: true,
@@ -611,3 +603,42 @@ function load_vehicle_activities(frm) {
         }
     });
 }
+
+frappe.ui.form.on("Customer Component Price", {
+    custom_customer_component_price_add(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        row.__previous_price_currency = row.price_currency || "ZMW";
+    },
+    async price_currency(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (row.__restoring_price_currency) return;
+        const previous = row.__previous_price_currency || "ZMW";
+        const target = row.price_currency;
+        if (target === previous) return;
+        if (!target) {
+            row.__restoring_price_currency = true;
+            await frappe.model.set_value(cdt, cdn, "price_currency", previous);
+            row.__restoring_price_currency = false;
+            return;
+        }
+        try {
+            const response = await frappe.call({
+                method: "fleet.custom_py.customer_custom.convert_component_price",
+                freeze: true,
+                args: {
+                    customer: frm.is_new() ? "" : frm.doc.name,
+                    company: frm.doc.custom_billing_company,
+                    source: previous,
+                    target,
+                    amount: row.customer_price || 0
+                }
+            });
+            await frappe.model.set_value(cdt, cdn, "customer_price", flt(response.message, precision("customer_price", row)));
+            row.__previous_price_currency = target;
+        } catch (error) {
+            row.__restoring_price_currency = true;
+            await frappe.model.set_value(cdt, cdn, "price_currency", previous);
+            row.__restoring_price_currency = false;
+        }
+    }
+});

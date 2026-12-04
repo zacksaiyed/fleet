@@ -8,6 +8,7 @@
   "customer",
   "model",
   "rate",
+  "price_currency",
   "effective_from",
   "effective_to",
   "column_break_dhis",
@@ -31,7 +32,8 @@
   {
    "fieldname": "rate",
    "fieldtype": "Currency",
-   "label": "Rate"
+   "label": "Rate",
+   "options": "price_currency"
   },
   {
    "fieldname": "effective_from",
@@ -62,6 +64,13 @@
    "fieldname": "change_reason",
    "fieldtype": "Small Text",
    "label": "Change Reason"
+  },
+  {
+   "fieldname": "price_currency",
+   "fieldtype": "Link",
+   "label": "Price Currency",
+   "options": "Currency",
+   "in_list_view": 1
   }
  ],
  "grid_page_length": 50,

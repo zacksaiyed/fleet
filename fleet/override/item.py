@@ -1,6 +1,15 @@
 import frappe
 
 
+def set_item_group_from_type(doc, method=None):
+	if not doc.get("custom_item_type"):
+		return
+	group = doc.custom_item_type
+	if frappe.db.get_value("Item Group", group, "is_group"):
+		frappe.throw("Item Type must be a non-group Item Group.")
+	doc.item_group = group
+
+
 def generate_item_details(doc, method=None):
 	if frappe.flags.in_import:
 		_inject_from_data_import(doc)
@@ -141,38 +150,36 @@ def on_item_model_update(doc, method=None):
     old_doc = doc.get_doc_before_save()
     old_price = frappe.utils.flt(old_doc.get("price")) if old_doc else 0
 
-    if old_doc and old_price == new_price:
+    if old_doc and old_price == new_price and old_doc.get("price_currency") == doc.get("price_currency"):
         return
 
     items = frappe.get_all("Item", filters={"custom_model": doc.name}, fields=["name"])
     for item in items:
-        frappe.db.set_value("Item", item.name, "custom_default_billing_price", new_price, update_modified=False)
+        frappe.db.set_value("Item", item.name, {"custom_default_billing_price": new_price, "custom_default_billing_currency": doc.get("price_currency") or "ZMW"}, update_modified=False)
 
-    sync_component_price_to_customers(doc.name, new_price, old_price)
+    sync_component_price_to_customers(
+        doc.name, new_price, old_price, doc.get("price_currency"), old_doc.get("price_currency") if old_doc else None
+    )
 
 
-def sync_component_price_to_customers(model, new_price, old_price=0):
+def sync_component_price_to_customers(model, new_price, old_price=0, currency=None, old_currency=None):
     if not model or new_price <= 0:
         return
 
-    customer_names = frappe.db.sql_list("""
-        SELECT DISTINCT parent
-        FROM `tabCustomer Component Price`
-        WHERE model = %s
-    """, (model,))
+    from fleet.custom_py.customer_custom import create_history_log
 
-    for customer_name in customer_names:
-        try:
-            customer = frappe.get_doc("Customer", customer_name)
-            updated = False
-            for row in customer.get("custom_customer_component_price", []):
-                if row.model == model:
-                    row.default_price = new_price
-                    current_c_price = frappe.utils.flt(row.customer_price)
-                    if current_c_price == 0 or (old_price > 0 and current_c_price == old_price):
-                        row.customer_price = new_price
-                    updated = True
-            if updated:
-                customer.save(ignore_permissions=True)
-        except Exception:
-            frappe.log_error(frappe.get_traceback(), f"Failed to sync component price to customer {customer_name}")
+    rows = frappe.get_all(
+        "Customer Component Price",
+        filters={"model": model, "parenttype": "Customer"},
+        fields=["name", "parent", "customer_price", "price_currency", "effective_from", "effective_to"],
+    )
+    for row in rows:
+        values = {"default_price": new_price, "default_price_currency": currency}
+        customer_price = frappe.utils.flt(row.customer_price)
+        follows_model = not customer_price or (
+            old_price > 0 and customer_price == old_price and row.price_currency == old_currency
+        )
+        if follows_model and (customer_price != new_price or row.price_currency != currency):
+            values.update({"customer_price": new_price, "price_currency": currency})
+            create_history_log(row.parent, model, new_price, row.effective_from, row.effective_to, currency)
+        frappe.db.set_value("Customer Component Price", row.name, values)

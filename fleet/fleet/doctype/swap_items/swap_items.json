@@ -33,7 +33,7 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Item Type",
-   "options": "Item Type"
+   "options": "Item Group"
   },
   {
    "fetch_from": "items.item_name",

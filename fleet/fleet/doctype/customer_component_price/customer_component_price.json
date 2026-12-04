@@ -7,17 +7,22 @@
  "engine": "InnoDB",
  "field_order": [
   "model",
+  "item_type",
+  "brand",
   "default_price",
+  "default_price_currency",
   "column_break_aezv",
   "effective_from",
   "effective_to",
   "column_break_qdza",
   "customer_price",
+  "price_currency",
   "last_vehicle",
   "last_job"
  ],
  "fields": [
   {
+   "columns": 1,
    "fieldname": "model",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -25,18 +30,40 @@
    "options": "Item Model"
   },
   {
+   "columns": 1,
+   "fetch_from": "model.item_type",
+   "fieldname": "item_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Item Type",
+   "options": "Item Group",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fetch_from": "model.brand",
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Brand",
+   "options": "Brand",
+   "read_only": 1
+  },
+  {
    "fetch_from": "model.price",
    "fieldname": "default_price",
    "fieldtype": "Currency",
    "in_list_view": 1,
    "label": "Default Price",
-   "read_only": 1
+   "read_only": 1,
+   "options": "default_price_currency"
   },
   {
    "fieldname": "customer_price",
    "fieldtype": "Currency",
    "in_list_view": 1,
-   "label": "Customer Price"
+   "label": "Customer Price",
+   "options": "price_currency"
   },
   {
    "fieldname": "effective_from",
@@ -46,6 +73,7 @@
    "reqd": 1
   },
   {
+   "columns": 1,
    "fieldname": "effective_to",
    "fieldtype": "Date",
    "in_list_view": 1,
@@ -54,14 +82,14 @@
   {
    "fieldname": "last_job",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Last Job",
    "options": "Job"
   },
   {
    "fieldname": "last_vehicle",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Last Vehicle",
    "options": "Vehicle"
   },
@@ -72,6 +100,22 @@
   {
    "fieldname": "column_break_qdza",
    "fieldtype": "Column Break"
+  },
+  {
+   "default": "ZMW",
+   "fieldname": "price_currency",
+   "fieldtype": "Link",
+   "label": "Price Currency",
+   "options": "Currency",
+   "in_list_view": 0
+  },
+  {
+   "fetch_from": "model.price_currency",
+   "fieldname": "default_price_currency",
+   "fieldtype": "Link",
+   "label": "Default Price Currency",
+   "options": "Currency",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

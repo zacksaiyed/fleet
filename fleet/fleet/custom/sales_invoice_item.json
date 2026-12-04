@@ -1530,7 +1530,7 @@
    "name": "Sales Invoice Item-custom_rate_code",
    "no_copy": 0,
    "non_negative": 0,
-   "options": "USD0\nUSD1\nLOCAL0\nLOCAL1",
+   "options": "\nUSD0\nUSD1\nLOCAL0\nLOCAL1",
    "owner": "Administrator",
    "permlevel": 0,
    "placeholder": null,

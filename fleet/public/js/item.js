@@ -213,23 +213,13 @@
 frappe.ui.form.on('Item', {
 
     custom_model(frm) {
-        console.log("custom_model changed", frm.doc.custom_model);
-
-        frappe.db.get_value(
-            "Item Model",
-            frm.doc.custom_model,
-            "price"
-        ).then((r) => {
-            if (r && r.message) {
-                console.log(r.message.price);
-
-                frm.set_value(
-                    "custom_default_billing_price",
-                    r.message.price
-                );
-                console.log("custom_default_billing_price set to", r.message.price);
-            }
-        });
+        if (!frm.doc.custom_model) return;
+        frappe.db.get_value("Item Model", frm.doc.custom_model, ["price", "price_currency"])
+            .then(({ message }) => {
+                if (!message) return;
+                frm.set_value("custom_default_billing_price", message.price);
+                frm.set_value("custom_default_billing_currency", message.price_currency || "ZMW");
+            });
     },
 
     refresh(frm) {
@@ -296,6 +286,10 @@ frappe.ui.form.on('Item', {
     // ==========================================
 
     custom_item_type(frm) {
+        const item_type = frm.doc.custom_item_type;
+        if (item_type) {
+            frm.set_value("item_group", item_type);
+        }
         frm.set_value("brand", "");
         frm.set_value("custom_serial_no", "");
         frm.set_value("custom_imei_no", "");

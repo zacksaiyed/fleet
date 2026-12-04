@@ -12,6 +12,8 @@ def create_advance_invoice(
     to_date: str,
     vehicle_rows: str | list,
     waive_subscription: bool | int | str = False,
+    company: str | None = None,
+    vat_applicable: bool | int | str | None = None,
 ) -> dict:
     frappe.has_permission("Sales Invoice", "create", throw=True)
     customer_doc = frappe.get_doc("Customer", customer)
@@ -22,12 +24,14 @@ def create_advance_invoice(
 
     result = generate_customer_invoice(
         customer_id=customer_doc.name,
+        company=company,
         from_date=start_date,
         to_date=end_date,
         vehicles=vehicles,
         is_partial=True,
         is_advance=True,
         waive_subscription=waive_subscription,
+        vat_applicable=vat_applicable,
     )
     invoice_names = result.get("invoices", [])
     _store_advance_vehicle_details(invoice_names, vehicles, months)
@@ -49,9 +53,10 @@ def get_eligible_advance_vehicles(doctype, txt, searchfield, start, page_len, fi
         return []
 
     customer_doc = frappe.get_doc("Customer", customer)
+    customer_doc.check_permission("read")
     allowed_customers = _get_allowed_customers(customer_doc)
     placeholders = ", ".join(["%s"] * len(allowed_customers))
-    start_date, end_date, _months = _validate_dates(from_date, to_date)
+    _validate_dates(from_date, to_date)
     search_text = f"%{txt}%"
 
     return frappe.db.sql(
@@ -60,12 +65,10 @@ def get_eligible_advance_vehicles(doctype, txt, searchfield, start, page_len, fi
         FROM `tabVehicle` vehicle
         WHERE vehicle.custom_customer IN ({placeholders})
           AND (vehicle.name LIKE %s OR vehicle.license_plate LIKE %s)
-          AND {_advance_vehicle_conditions()}
         ORDER BY vehicle.name
         LIMIT %s OFFSET %s
         """,
-        [*allowed_customers, search_text, search_text,
-         end_date, start_date, end_date, start_date, page_len, start],
+        [*allowed_customers, search_text, search_text, page_len, start],
     )
 
 
@@ -90,12 +93,6 @@ def _parse_and_validate_vehicles(customer_doc, vehicle_rows, start_date, end_dat
         vehicle_customer = frappe.db.get_value("Vehicle", vehicle, "custom_customer")
         if not vehicle or vehicle_customer not in allowed_customers:
             frappe.throw(_("Vehicle {0} does not belong to this customer.").format(vehicle))
-        if not _is_vehicle_eligible(vehicle, start_date, end_date):
-            frappe.throw(
-                _("Vehicle {0} is already billed or has no active installation for this period.").format(
-                    vehicle
-                )
-            )
         if vehicle in vehicles:
             frappe.throw(_("Vehicle {0} is selected more than once.").format(vehicle))
         vehicles.append(vehicle)

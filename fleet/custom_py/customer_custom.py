@@ -1,20 +1,44 @@
 import frappe
 from frappe import _
-from frappe.utils import flt, now_datetime, today
+from frappe.utils import flt, now_datetime, today,getdate
+
+WHITE_COMPANY = "Track and Trace Zambia Limited"
+BLACK_COMPANY = "Track and Trace Zambia LTD (Black)"
+
+
+def sync_billing_classification(doc):
+    aliases = {"White": WHITE_COMPANY, "Black": BLACK_COMPANY}
+    classification = aliases.get(doc.custom_customer_classification, doc.custom_customer_classification)
+    company = doc.custom_billing_company
+    if not doc.is_new() and doc.has_value_changed("custom_billing_company") and not doc.has_value_changed("custom_customer_classification"):
+        classification = company
+    if classification:
+        doc.custom_customer_classification = classification
+        doc.custom_billing_company = classification
+    elif company:
+        doc.custom_customer_classification = company
+    if doc.custom_customer_classification in (WHITE_COMPANY, BLACK_COMPANY):
+        effective = doc.custom_conversion_effective_date
+        doc.custom_vat_applicable = int(
+            doc.custom_customer_classification == WHITE_COMPANY
+            and (not effective or getdate(effective) <= getdate(today()))
+        )
+
 
 def validate_customer(doc, method=None):
 
     check_cutoff_days(doc)
-    if doc.custom_customer_classification == "White":
-        doc.custom_vat_applicable = 1
-    elif doc.custom_customer_classification == "Black":
-        doc.custom_vat_applicable = 0
+    sync_billing_classification(doc)
 
     if not doc.is_new() and doc.has_value_changed("custom_customer_classification"):
         old_doc = doc.get_doc_before_save()
         old_val = old_doc.custom_customer_classification if old_doc else ""
 
         if old_val and old_val != doc.custom_customer_classification:
+            if not doc.custom_conversion_effective_date:
+                frappe.throw(_("Conversion Effective Date is required when Customer Classification changes."))
+            if not (doc.custom_conversion_reason or "").strip():
+                frappe.throw(_("Conversion Reason is required when Customer Classification changes."))
             doc.custom_previous_classification = old_val
             doc.custom_conversion_approved_by = frappe.session.user
             doc.custom_conversion_approved_on = now_datetime()
@@ -24,20 +48,48 @@ def validate_customer(doc, method=None):
         set_default_fleet_billing_settings(doc)
         
     set_component_default_prices(doc)
+    set_component_price_currencies(doc)
     prepare_price_history_logs(doc)
 
     # NAYA CODE: Track Invoice Frequency Changes Before Save
     track_invoice_frequency_change(doc)
 
 
+@frappe.whitelist(methods=["POST"])
+def convert_component_price(customer: str, company: str, source: str, target: str, amount: float) -> float:
+    if customer and not customer.startswith("new-"):
+        frappe.get_doc("Customer", customer).check_permission("write")
+    else:
+        frappe.has_permission("Customer", "create", throw=True)
+    local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
+    if not local_currency or source not in ("USD", local_currency) or target not in ("USD", local_currency):
+        frappe.throw(_("Component prices support USD and the billing company's currency."))
+    if source == target:
+        return flt(amount)
+    rate = flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local"))
+    if rate <= 0:
+        frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
+    return flt(amount) * rate if source == "USD" else flt(amount) / rate
+
+
+def set_component_price_currencies(doc):
+    for row in doc.get("custom_customer_component_price", []):
+        if row.is_new() and not row.get("price_currency"):
+            row.price_currency = "ZMW"
+
+
 def set_component_default_prices(doc):
     rows = doc.get("custom_customer_component_price", [])
     models = list({row.model for row in rows if row.model})
-    prices = dict(frappe.get_all(
-        "Item Model", filters={"name": ["in", models]}, fields=["name", "price"], as_list=True
-    )) if models else {}
+    details = {model.name: model for model in frappe.get_all(
+        "Item Model", filters={"name": ["in", models]}, fields=["name", "price", "item_type", "brand", "price_currency"]
+    )} if models else {}
     for row in rows:
-        row.default_price = flt(prices.get(row.model))
+        model = details.get(row.model) or {}
+        row.default_price = flt(model.get("price"))
+        row.default_price_currency = model.get("price_currency")
+        row.item_type = model.get("item_type")
+        row.brand = model.get("brand")
 
 
 def on_update(doc, method=None):
@@ -133,6 +185,7 @@ def prepare_price_history_logs(doc):
                 doc.flags.pending_price_logs.append({
                     "model": row.model,
                     "customer_price": flt(row.customer_price),
+                    "price_currency": row.get("price_currency"),
                     "effective_from": row.effective_from,
                     "effective_to": row.effective_to
                 })
@@ -145,6 +198,7 @@ def prepare_price_history_logs(doc):
         if old_row.get("model"):
             old_prices[str(old_row.model)] = {
                 "price": flt(old_row.customer_price),
+                "currency": old_row.get("price_currency"),
                 "from": str(old_row.effective_from or ""),
                 "to": str(old_row.effective_to or "")
             }
@@ -165,6 +219,8 @@ def prepare_price_history_logs(doc):
             needs_log = True 
         elif c_price != old_data["price"]:
             needs_log = True 
+        elif current_row.get("price_currency") != old_data["currency"]:
+            needs_log = True
         elif c_from != old_data["from"] or c_to != old_data["to"]:
             needs_log = True 
 
@@ -172,6 +228,7 @@ def prepare_price_history_logs(doc):
             doc.flags.pending_price_logs.append({
                 "model": model_name,
                 "customer_price": current_row.customer_price,
+                "price_currency": current_row.get("price_currency"),
                 "effective_from": current_row.effective_from,
                 "effective_to": current_row.effective_to
             })
@@ -185,19 +242,21 @@ def save_pending_history_logs(doc):
                 customer=doc.name,
                 model=log["model"],
                 customer_price=log["customer_price"],
+                price_currency=log.get("price_currency"),
                 effective_from=log["effective_from"],
                 effective_to=log["effective_to"]
             )
         doc.flags.pending_price_logs = []
 
 
-def create_history_log(customer, model, customer_price, effective_from, effective_to):
+def create_history_log(customer, model, customer_price, effective_from, effective_to, price_currency=None):
 
     history_doc = frappe.get_doc({
         "doctype": "Customer Component Price History",
         "customer": customer,
         "model": str(model).strip(),
         "rate": customer_price,
+        "price_currency": price_currency,
         "effective_from": effective_from,
         "effective_to": effective_to,
         "changed_by": frappe.session.user,
@@ -247,14 +306,14 @@ def sync_vehicle_component_prices(doc, method=None):
         return
     items = frappe.get_all(
         "Item", filters={"name": ["in", list(installed)]},
-        fields=["name", "custom_model", "custom_default_billing_price"],
+        fields=["name", "custom_model", "custom_default_billing_price", "custom_default_billing_currency"],
     )
     models = list({item.custom_model for item in items if item.custom_model})
     if not models:
         return
-    prices = dict(frappe.get_all(
-        "Item Model", filters={"name": ["in", models]}, fields=["name", "price"], as_list=True
-    ))
+    prices = {row.name: row for row in frappe.get_all(
+        "Item Model", filters={"name": ["in", models]}, fields=["name", "price", "price_currency"]
+    )}
     frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (doc.custom_customer,))
     customer = frappe.get_doc("Customer", doc.custom_customer)
     existing = {row.model for row in customer.get("custom_customer_component_price", [])}
@@ -266,8 +325,9 @@ def sync_vehicle_component_prices(doc, method=None):
         installation = installed[item.name]
         customer.append("custom_customer_component_price", {
             "model": model,
-            "default_price": flt(prices[model]),
-            "customer_price": flt(item.custom_default_billing_price) or flt(prices[model]),
+            "default_price": flt(prices[model].price),
+            "customer_price": flt(item.custom_default_billing_price) or flt(prices[model].price),
+            "price_currency": (item.custom_default_billing_currency if flt(item.custom_default_billing_price) else prices[model].price_currency) or "ZMW",
             "effective_from": installation.get("date_of_installation") or installation.date or today(),
             "last_vehicle": doc.name,
         })

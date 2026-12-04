@@ -40,6 +40,7 @@ def validate(doc, method=None):
 def task_action(task, action, technician=None, reject_comment=None):
 	# handle task status transitions, called from task.js and mobile api
 	doc        = frappe.get_doc("Task", task)
+	doc.check_permission("read")
 	roles      = frappe.get_roles()
 	is_support = "Support Team" in roles
 	is_tech    = "Technician"   in roles
@@ -99,6 +100,9 @@ def task_action(task, action, technician=None, reject_comment=None):
 		doc.status = "In Progress"
 		msg = "Task started."
 	elif action == "reassign":
+		from fleet.apis.task import require_admin
+
+		require_admin()
 		if doc.status not in ("Open", "Accepted", "In Progress", "Rejected"):
 			frappe.throw(
 				"Task must be Open, Accepted, In Progress or Rejected to assign/reassign."
@@ -126,6 +130,7 @@ def task_action(task, action, technician=None, reject_comment=None):
 				"new_task": result["new_task"],
 				"new_task_created": True,
 				"material_transfers": result.get("material_transfers", []),
+				"task_details": _task_details(result["new_task"]),
 			}
 
 		emp_name = frappe.db.get_value("Employee", technician, "employee_name")
@@ -215,7 +220,14 @@ def task_action(task, action, technician=None, reject_comment=None):
 		frappe.throw(f"Unknown action: {action}")
 
 	doc.save(ignore_permissions=True)
-	return {"msg": msg, "task_status": doc.status}
+	return {"msg": msg, "task_status": doc.status, "task_details": _task_details(doc.name)}
+
+
+def _task_details(name):
+	doc = frappe.get_doc("Task", name)
+	doc.check_permission("read")
+	doc.apply_fieldlevel_read_permissions()
+	return doc.as_dict()
 
 
 def _reassign_jobs(task_name, new_technician):

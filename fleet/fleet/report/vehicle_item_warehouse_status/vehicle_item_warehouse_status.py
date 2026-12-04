@@ -11,7 +11,7 @@ def get_columns():
         {"label": "Vehicle",            "fieldname": "vehicle",            "fieldtype": "Link",    "options": "Vehicle",   "width": 150},
         {"label": "Customer",           "fieldname": "customer",           "fieldtype": "Link",    "options": "Customer",  "width": 180},
         {"label": "Item",               "fieldname": "item",               "fieldtype": "Data",    "align": "left",        "width": 160},
-        {"label": "Item Type",          "fieldname": "item_type",          "fieldtype": "Link",    "options": "Item Type", "width": 130},
+        {"label": "Item Type",          "fieldname": "item_type",          "fieldtype": "Link",    "options": "Item Group", "width": 130},
         {"label": "Customer Warehouse", "fieldname": "customer_warehouse", "fieldtype": "Link",    "options": "Warehouse", "width": 220},
         {"label": "Current Warehouse",  "fieldname": "current_warehouse",  "fieldtype": "Link",    "options": "Warehouse", "width": 220},
         {"label": "Status",             "fieldname": "status",             "fieldtype": "Data",                            "width": 130},
