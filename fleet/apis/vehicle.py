@@ -430,11 +430,14 @@ def _vehicles_with_gps_number(number: str, exact: bool = False) -> list[str]:
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by="modified", sort_order="desc", gps_device_number: str | None = None):
+def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by="modified", sort_order="desc", gps_device_number: str | None = None, search: str | None = None):
 
     require_admin()
 
     txt = (value("txt", txt) or "").strip()
+    search = value("search", search)
+    if search is not None:
+        txt = search.strip()
 
     start = max(0, cint(value("start", start)))
 
