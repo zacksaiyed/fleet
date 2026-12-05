@@ -16,6 +16,10 @@ FILTER_FIELDS = {
         ("Date", "Material Transfer", ("creation",), "date"),
         ("Purpose", "Material Transfer", ("purpose",), "values"),
         ("Initiated By", "Material Transfer", ("initiated_by", "owner"), "values"),
+        ("Status", "Material Transfer", ("workflow_state", "status"), "values"),
+        ("Target", "Material Transfer", ("target", "target_warehouse"), "values"),
+        ("ID", "Material Transfer", ("name",), "values"),
+        ("Source", "Material Transfer", ("source", "source_warehouse"), "values"),
     ],
     "Vehicle": [
         ("Number", "Vehicle", ("license_plate", "name"), "values"),
@@ -26,6 +30,7 @@ FILTER_FIELDS = {
     ],
     "Job": [
         ("Status", "Job", ("status",), "values"),
+        ("Last Updated On", "Job", ("modified",), "date"),
         ("Created On", "Job", ("creation",), "date"),
         ("Customer", "Job", ("customer",), "values"),
         ("Vehicle Number", "Job", ("vehicle_number",), "values"),
@@ -78,8 +83,20 @@ def _read_json(value):
             frappe.throw(_("Invalid filters JSON."))
     return value
 
+
+def _trim_filter_value(value):
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        return [_trim_filter_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key.strip() if isinstance(key, str) else key: _trim_filter_value(item) for key, item in value.items()}
+    return value
+
 @frappe.whitelist(methods=["GET", "POST"])
 def get_filter_values(screen, field=None, search=None, start=0, page_length=100):
+    screen = screen.strip() if isinstance(screen, str) else screen
+    field = field.strip() if isinstance(field, str) else field
     if screen not in FILTER_FIELDS:
         frappe.throw(_("Unsupported screen."))
     if frappe.session.user == "Guest":
@@ -90,7 +107,8 @@ def get_filter_values(screen, field=None, search=None, start=0, page_length=100)
     page_length = max(1, min(cint(page_length) or 100, 500))
     search = (search or "").strip()
     selected = [row for row in FILTER_FIELDS[screen] if field is None or row[0] == field]
-    if not selected:
+    gps_filter = screen == "Vehicle" and field in (None, "GPS Number")
+    if not selected and not gps_filter:
         frappe.throw(_("Unsupported filter field."))
     output = {}
     for label, doctype, candidates, kind in selected:
@@ -122,6 +140,8 @@ def get_filter_values(screen, field=None, search=None, start=0, page_length=100)
             entry["input_type"] = "date_range" if kind == "date" else "number_range"
             entry["has_more"] = False
         output[label] = entry
+    if gps_filter:
+        output["GPS Number"] = {"label": "GPS Number", "doctype": "Vehicle Item", "fieldname": "item", "type": "text", "input_type": "text", "options": [], "has_more": False}
     return {"screen": screen, "filters": output, "start": start, "page_length": page_length}
 
 def parse_filter_date(value):
@@ -264,7 +284,7 @@ def _filter_conditions(doctype, fieldname, kind, operator, value, label):
     return [[fieldname, operator, value]]
 
 def apply_screen_filters(screen, filters=None):
-    filters = _read_json(filters)
+    filters = _trim_filter_value(_read_json(filters))
     if filters in (None, "", {}):
         return []
     if not isinstance(filters, dict):
@@ -283,6 +303,8 @@ def apply_screen_filters(screen, filters=None):
             continue
         if isinstance(value, dict):
             if "operator" in value:
+                if value.get("value") in (None, "", [], {}) and normalize_operator(value["operator"]) not in ("is set", "is not set"):
+                    continue
                 result.extend(_filter_conditions(doctype, fieldname, kind, value["operator"], value.get("value"), label))
                 continue
             if kind not in ("date", "count"):
