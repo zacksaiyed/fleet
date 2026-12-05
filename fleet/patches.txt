@@ -20,3 +20,4 @@ fleet.patches.backfill_job_dates
 fleet.patches.backfill_customer_vehicle_counts
 fleet.patches.backfill_vehicle_item_dates
 fleet.patches.backfill_checkup_replace_against
+fleet.patches.correct_ruptela_gps_brands
