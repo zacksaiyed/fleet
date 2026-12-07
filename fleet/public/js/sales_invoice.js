@@ -1860,3 +1860,64 @@ function fetch_and_set_customer_emails(frm) {
         frm.set_value("custom_enable_notification", 0); 
     }
 }
+
+
+function setup_additional_charges_query(frm) {
+	frm.set_query('charge_item', 'custom_additional_charges', function() {
+		return {
+			filters: {
+				custom_item_type: 'Additional Charge',
+				disabled: 0
+			}
+		};
+	});
+}
+function handle_additional_charge_item_change(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (!row.charge_item) {
+		frappe.model.set_value(cdt, cdn, 'income_account', '');
+		return;
+	}
+
+	frappe.call({
+		method: 'frappe.client.get',
+		args: {
+			doctype: 'Item',
+			name: row.charge_item
+		},
+		callback: function(r) {
+			if (!r.message) return;
+			const item = r.message;
+
+			const default_row = (item.item_defaults || []).find(d => d.company === frm.doc.company);
+			if (default_row && default_row.income_account) {
+				frappe.model.set_value(cdt, cdn, 'income_account', default_row.income_account);
+			} else {
+				frappe.model.set_value(cdt, cdn, 'income_account', '');
+				frappe.msgprint(
+					__('Selected charge item {0} does not have a Default Income Account mapped for company {1}.', [
+						row.charge_item,
+						frm.doc.company
+					])
+				);
+			}
+		}
+	});
+}
+
+function validate_additional_charge_amount(cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if ((row.amount || 0) <= 0) {
+		frappe.model.set_value(cdt, cdn, 'amount', 0);
+		frappe.throw(__('Additional Charge amount must be greater than zero.'));
+	}
+}
+
+frappe.ui.form.on('Additional Charge', {
+	charge_item: function(frm, cdt, cdn) {
+		handle_additional_charge_item_change(frm, cdt, cdn);
+	},
+	amount: function(frm, cdt, cdn) {
+		validate_additional_charge_amount(cdt, cdn);
+	}
+});

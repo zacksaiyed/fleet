@@ -237,8 +237,10 @@ doc_events = {
         "on_update": "fleet.override.item.on_item_model_update"
     },
     "Sales Invoice": {
+        # "validate": "fleet.api.billing.process_sales_invoice_vehicle_logic",
+        "validate": "fleet.api.billing.sync_additional_charges",
         "before_submit": "fleet.api.billing.before_sales_invoice_submit",
-        "on_submit": "fleet.api.billing.on_sales_invoice_submit"
+        "on_submit": "fleet.api.billing.on_sales_invoice_submit",
     },
    "Sales Order": {
         "on_submit": "fleet.custom_py.desktop_notification.on_sales_order_submit"
@@ -278,6 +280,9 @@ scheduler_events = {
     ],
     "monthly": [
         "fleet.api.classification_scheduler.generate_vehicle_classification_logs"
+    ],
+    "daily": [
+        "fleet.custom_py.customer_custom.sync_vat_on_effective_date",
     ]
 }
 
