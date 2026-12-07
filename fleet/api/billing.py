@@ -1714,6 +1714,15 @@ def _create_sales_invoice_from_group(
             "Account", {**account_filters, "name": ["in", party_accounts]}, "name"
         )
     if not debit_to:
+        if target_currency == "USD":
+            usd_receivable = frappe.get_cached_value(
+                "Company", c_name, "custom_default_usd_receivable_account"
+            )
+            if usd_receivable:
+                debit_to = frappe.db.get_value(
+                    "Account", {**account_filters, "name": usd_receivable}, "name"
+                )
+    if not debit_to:
         default_receivable = frappe.get_cached_value("Company", c_name, "default_receivable_account")
         if default_receivable:
             debit_to = frappe.db.get_value("Account", {**account_filters, "name": default_receivable}, "name")

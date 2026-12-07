@@ -58,3 +58,5 @@ fleet.patches.backfill_component_item_type_brand
 fleet.patches.backfill_item_model_currency
 fleet.patches.backfill_item_billing_currency
 fleet.patches.backfill_missing_customer_billing_company
+
+fleet.patches.add_company_usd_receivable_account
