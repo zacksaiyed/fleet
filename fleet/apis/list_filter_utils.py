@@ -141,8 +141,35 @@ def get_filter_values(screen, field=None, search=None, start=0, page_length=100)
             entry["has_more"] = False
         output[label] = entry
     if gps_filter:
-        output["GPS Number"] = {"label": "GPS Number", "doctype": "Vehicle Item", "fieldname": "item", "type": "text", "input_type": "text", "options": [], "has_more": False}
+        output["GPS Number"] = _gps_number_options(search, start, page_length)
     return {"screen": screen, "filters": output, "start": start, "page_length": page_length}
+
+
+def _gps_number_options(search, start, page_length):
+    rows = frappe.db.sql_list(
+        """SELECT DISTINCT vi.item
+        FROM `tabVehicle Item` vi
+        LEFT JOIN `tabItem` item ON item.name = vi.item
+        WHERE vi.parenttype = 'Vehicle'
+          AND vi.parentfield = 'custom_vehicle_item'
+          AND vi.status = 'Installed'
+          AND COALESCE(vi.item, '') != ''
+          AND UPPER(COALESCE(NULLIF(vi.item_type, ''), item.custom_item_type, '')) = 'GPS DEVICE'
+          AND (vi.item LIKE %(search)s OR vi.custom_device_id LIKE %(search)s
+               OR item.custom_mac_id LIKE %(search)s)
+        ORDER BY vi.item
+        LIMIT %(start)s, %(page_length)s""",
+        {"search": "%" + search + "%", "start": start, "page_length": page_length + 1},
+    )
+    return {
+        "label": "GPS Number",
+        "doctype": "Vehicle Item",
+        "fieldname": "item",
+        "type": "values",
+        "options": [{"value": number, "label": number} for number in rows[:page_length]],
+        "has_more": len(rows) > page_length,
+    }
+
 
 def parse_filter_date(value):
     if value in (None, ""):
