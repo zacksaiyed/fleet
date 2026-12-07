@@ -661,12 +661,29 @@ frappe.ui.form.on("Job", {
 		if (is_support) {
 			if (["Pending", "In Progress", "In Review"].includes(status)) {
 				frm.add_custom_button(__("Complete"), () => {
+					const proceed = () => {
+						if (!(frm.doc.job_images || []).some(row => row.image)) {
+							frappe.msgprint(__("At least one image is required before completing the job."));
+							return;
+						}
+						frappe.call({
+							method: "fleet.fleet.doctype.job.job.validate_installation_requirements",
+							args: { job: frm.doc.name },
+							freeze: true,
+							freeze_message: __("Validating requirements..."),
+							callback(r) {
+								if (r.exc) return;
+								_job_action_with_comment(frm, "complete", __("Completion Comment"), "completion_comment");
+							}
+						});
+					};
+
 					if (frm.is_dirty()) {
-						frappe.msgprint(__("Save your changes before completing this job."));
-						return;
+						frm.save(null, proceed);
+					} else {
+						proceed();
 					}
-					_job_action_with_comment(frm, "complete_direct", __("Completion Comment"), "completion_comment");
-				}).removeClass("btn-default btn-secondary").addClass("btn-success");
+				}).removeClass("btn-default btn-secondary").addClass("btn-success").css("background-color", "#28a745").css("border-color", "#28a745").css("color", "#fff");
 			}
 
 			if (status === "In Review") {
@@ -845,7 +862,7 @@ function _job_action_with_comment(frm, action, label, field) {
         fieldtype: "Small Text",
         fieldname: "comment",
         label: label,
-        reqd: action !== "complete_direct"
+        reqd: 1
     });
 
     let d = frappe.prompt(

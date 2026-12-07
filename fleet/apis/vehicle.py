@@ -1,4 +1,4 @@
-from fleet.apis.list_filter_utils import apply_screen_filters, apply_screen_sort
+from fleet.apis.list_filter_utils import _trim_filter_value, apply_screen_filters, apply_screen_sort, normalize_operator
 
 import json
 
@@ -413,12 +413,31 @@ def parsed_filters(raw):
 
     return result
 
+def _vehicles_with_gps_number(number: str, exact: bool = False) -> list[str]:
+    pattern = number if exact else "%" + number + "%"
+    return frappe.db.sql_list(
+        """SELECT DISTINCT vi.parent
+        FROM `tabVehicle Item` vi
+        LEFT JOIN `tabItem` item ON item.name = vi.item
+        WHERE vi.parenttype = 'Vehicle'
+          AND vi.parentfield = 'custom_vehicle_item'
+          AND vi.status = 'Installed'
+          AND UPPER(COALESCE(NULLIF(vi.item_type, ''), item.custom_item_type, '')) = 'GPS DEVICE'
+          AND (vi.item LIKE %(pattern)s OR vi.custom_device_id LIKE %(pattern)s
+               OR item.custom_mac_id LIKE %(pattern)s)""",
+        {"pattern": pattern},
+    )
+
+
 @frappe.whitelist(methods=["GET", "POST"])
-def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by="modified", sort_order="desc"):
+def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by="modified", sort_order="desc", gps_device_number: str | None = None, search: str | None = None):
 
     require_admin()
 
     txt = (value("txt", txt) or "").strip()
+    search = value("search", search)
+    if search is not None:
+        txt = search.strip()
 
     start = max(0, cint(value("start", start)))
 
@@ -427,7 +446,25 @@ def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by
     raw_filters = value("filters", filters)
     if isinstance(raw_filters, str):
         raw_filters = parse_json(raw_filters, "filters")
+    raw_filters = _trim_filter_value(raw_filters)
+    gps_filter = raw_filters.pop("GPS Number", None) if isinstance(raw_filters, dict) else None
     conditions = apply_screen_filters("Vehicle", raw_filters) if isinstance(raw_filters, dict) else parsed_filters(raw_filters)
+    if gps_filter not in (None, "", [], {}):
+        exact = False
+        if isinstance(gps_filter, dict):
+            operator = normalize_operator(gps_filter.get("operator", "like"))
+            if operator not in ("like", "contains", "="):
+                frappe.throw(_("GPS Number supports Like, Contains or Equals."))
+            exact = operator == "="
+            gps_filter = gps_filter.get("value")
+        if gps_filter not in (None, ""):
+            if not isinstance(gps_filter, str):
+                frappe.throw(_("GPS Number must be text."))
+            conditions.append(["name", "in", _vehicles_with_gps_number(gps_filter, exact=exact)])
+    gps_device_number = (value("gps_device_number", gps_device_number) or "").strip()
+    if gps_device_number:
+        gps_vehicles = _vehicles_with_gps_number(gps_device_number)
+        conditions.append(["name", "in", gps_vehicles])
     sort_by = value("sort_by", sort_by) or "modified"
     sort_order = value("sort_order", sort_order) or "desc"
     if sort_by in ("Number", "Make", "Model", "Colour", "Customer", "name", "creation", "modified"):
@@ -441,6 +478,10 @@ def list_vehicles(txt=None, filters=None, start=0, limit_page_length=20, sort_by
     sorting += ", `name` asc" if sort_by not in ("name",) else ""
 
     or_filters = [["Vehicle", f, "like", f"%{txt}%"] for f in ("name", "license_plate", "make", "model") if field_exists("Vehicle", f) or f == "name"] if txt else []
+    if txt:
+        gps_vehicles = _vehicles_with_gps_number(txt)
+        if gps_vehicles:
+            or_filters.append(["Vehicle", "name", "in", gps_vehicles])
 
     fields = ["name", "license_plate", "custom_customer"] + [f for f in VEHICLE_FIELDS if field_exists("Vehicle", f)]
 
@@ -1610,7 +1651,7 @@ def create_vehicle_type(vehicle_type=None):
 
     frappe.throw(_("Vehicle Type must be a Select or Link field."))
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def get_uom():
     return frappe.get_all(
         "UOM",
