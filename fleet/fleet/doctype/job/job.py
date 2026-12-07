@@ -132,12 +132,32 @@ class Job(Document):
 		self.validate_swap_vehicle()
 
 		if self.status == "Completed":
-			if not self.completion_comment and not self.flags.direct_complete:
+			if before and before.status not in ("Pending", "In Progress", "In Review"):
+				frappe.throw(frappe._("Job must be Pending, In Progress or In Review to complete."))
+			if not (self.completion_comment or "").strip():
 				frappe.throw("Completion comment is mandatory before marking a Job as Completed.")
+			if not any(row.image for row in self.get("job_images") or []):
+				frappe.throw(frappe._("At least one image is required before completing the job."))
 			self._validate_installation_job_requirements()
 
 	def _validate_installation_job_requirements(self):
 		task_type = (getattr(self, "task_type", None) or "").strip()
+		item_field = "items" if task_type == "Swap" else "item_installed_removed"
+		code_field = "items" if task_type == "Swap" else "item"
+		rows = self.get(item_field) or []
+		if not rows or any(not row.get(code_field) for row in rows):
+			frappe.throw(
+				frappe._("Add at least one item and fill every item row before completing the job."),
+				title=frappe._("Missing Items"),
+			)
+		if task_type != "Swap":
+			for row in rows:
+				if row.installed_or_removed not in ("Installed", "Removed"):
+					frappe.throw(frappe._("Select Installed or Removed for every item row before completing the job."))
+				if task_type == "Installation" and row.installed_or_removed != "Installed":
+					frappe.throw(frappe._("Installation jobs can only contain Installed items."))
+				if task_type == "Removal" and row.installed_or_removed != "Removed":
+					frappe.throw(frappe._("Removal jobs can only contain Removed items."))
 		if task_type not in ("Installation", "Checkup", "Accessory", "Re-Installation", "Swap"):
 			return
 
@@ -219,7 +239,7 @@ class Job(Document):
 				as_dict=True
 			) or {}
 
-			raw_type = (row_type_map.get(item_code) or item_data.get("custom_item_type") or "").strip()
+			raw_type = (item_data.get("custom_item_type") or row_type_map.get(item_code) or "").strip()
 			if not raw_type:
 				raw_type = (frappe.db.get_value("Vehicle Item", {"item": item_code}, "item_type") or "").strip()
 
@@ -259,6 +279,11 @@ class Job(Document):
 		# 5. SIM validation
 		sim_items = items_by_type.get("SIM", [])
 		sim_count = len(sim_items)
+		if gps_items and sim_count == 0:
+			frappe.throw(
+				frappe._("Cannot complete {0} job: At least one SIM must remain installed with the GPS Device.").format(task_type),
+				title=frappe._("SIM Required"),
+			)
 
 		if sim_count == 2:
 			types = [s["sim_type"] for s in sim_items]
@@ -1818,10 +1843,11 @@ def check_item_available(item, current_job=None):
 
 # Job Actions
 
-@frappe.whitelist()
-def job_action(job, action, comment=None, comment_field=None, hold_until_date=None):
+@frappe.whitelist(methods=["POST"])
+def job_action(job: str, action: str, comment: str | None = None, comment_field: str | None = None, hold_until_date: str | None = None):
 	"""Handle Job status transitions. Called from job.js and mobile API."""
 	doc        = frappe.get_doc("Job", job)
+	doc.check_permission("read")
 	roles      = frappe.get_roles()
 	is_support = "Support Team" in roles
 	is_tech    = "Technician"   in roles
@@ -1882,20 +1908,15 @@ def job_action(job, action, comment=None, comment_field=None, hold_until_date=No
 		doc.hold_until = None
 		msg = "Job reopened to Pending."
 
-	elif action in ("complete", "complete_direct"):
-		allowed_statuses = ("Pending", "In Progress", "In Review") if action == "complete_direct" else ("In Review",)
-		if doc.status not in allowed_statuses:
-			frappe.throw("Job must be {0} to Complete.".format(" or ".join(allowed_statuses)))
+	elif action == "complete":
+		if doc.status not in ("Pending", "In Progress", "In Review"):
+			frappe.throw(frappe._("Job must be Pending, In Progress or In Review to complete."))
 		if not is_support:
 			frappe.throw("Only Support Team can complete a job.")
 		doc._validate_installation_job_requirements()
-		if action == "complete_direct":
-			doc.flags.ignore_mandatory = True
-			doc.flags.direct_complete = True
-		elif not comment:
+		if not (comment or "").strip():
 			frappe.throw("Completion comment is required.")
-		if comment:
-			doc.completion_comment = comment
+		doc.completion_comment      = comment
 		doc.status                  = "Completed"
 		doc.completed_by_support    = frappe.session.user
 		doc.completed_on_support    = now()
@@ -1929,12 +1950,10 @@ def job_action(job, action, comment=None, comment_field=None, hold_until_date=No
 	return {"msg": msg, "job_status": doc.status, "hold_until": doc.hold_until}
 
 
-@frappe.whitelist()
-def validate_installation_requirements(job):
-	if isinstance(job, str):
-		doc = frappe.get_doc("Job", job)
-	else:
-		doc = job
+@frappe.whitelist(methods=["POST"])
+def validate_installation_requirements(job: str):
+	doc = frappe.get_doc("Job", job)
+	doc.check_permission("read")
 	doc._validate_installation_job_requirements()
 	return {"status": "ok"}
 

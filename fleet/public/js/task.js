@@ -1,17 +1,26 @@
 frappe.ui.form.on('Task', {
-	custom_customer(frm) {
-		frm.set_value("custom_address", null);
-		frm.set_value("custom_complete_address", null);
-		if (frm.doc.custom_customer) {
-			frm.refresh_field("custom_address");
-			frm.refresh_field("custom_complete_address");
+	async custom_customer(frm) {
+		const customer = frm.doc.custom_customer;
+		await frm.set_value("custom_address", null);
+		await frm.set_value("custom_complete_address", null);
+		if (customer) {
+			const r = await frappe.call({
+				method: "fleet.fleet.doctype.task.task.get_customer_default_address",
+				type: "GET",
+				args: { customer }
+			});
+			if (frm.doc.custom_customer === customer) {
+				await frm.set_value("custom_address", r.message.custom_address);
+			}
 		}
 		_auto_set_subject(frm);
 	},
 
 	setup(frm) {
 		frm.set_query("custom_address", function (doc) {
+			if (!doc.custom_customer) return { filters: { name: ["in", []] } };
 			return {
+				query: "frappe.contacts.doctype.address.address.address_query",
 				filters: {
 					link_doctype: "Customer",
 					link_name: doc.custom_customer,

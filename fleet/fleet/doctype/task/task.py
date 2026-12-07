@@ -7,6 +7,7 @@ from frappe.model.workflow import apply_workflow
 LOCKED_JOB_STATUSES = ("In Review", "Completed", "Cancelled")
 
 def validate(doc, method=None):
+	_sync_customer_address(doc)
 	# Always rebuild subject from customer + address title
 	address_title = ""
 	if doc.custom_address:
@@ -34,12 +35,60 @@ def validate(doc, method=None):
 		doc.custom_assigned_at = None
 
 
+def _linked_customer_addresses(customer):
+	return frappe.get_all(
+		"Dynamic Link",
+		filters={"parenttype": "Address", "parentfield": "links", "link_doctype": "Customer", "link_name": customer},
+		pluck="parent",
+	)
+
+
+def _preferred_customer_address(customer, names):
+	if not names:
+		return None
+	primary = frappe.db.get_value("Customer", customer, "customer_primary_address")
+	if primary in names:
+		return primary
+	return frappe.db.get_value(
+		"Address", {"name": ["in", names]}, "name",
+		order_by="is_primary_address desc, creation asc, name asc",
+	)
+
+
+def _sync_customer_address(doc):
+	from frappe.contacts.doctype.address.address import get_address_display
+
+	if not doc.custom_customer:
+		doc.custom_address = None
+		doc.custom_complete_address = None
+		return
+	names = _linked_customer_addresses(doc.custom_customer)
+	before = doc.get_doc_before_save()
+	if doc.custom_address and doc.custom_address not in names:
+		if before and before.custom_customer != doc.custom_customer and before.custom_address == doc.custom_address:
+			doc.custom_address = None
+		else:
+			frappe.throw(frappe._("Address must be linked to the selected Customer."))
+	if not doc.custom_address:
+		doc.custom_address = _preferred_customer_address(doc.custom_customer, names)
+	doc.custom_complete_address = get_address_display(doc.custom_address) if doc.custom_address else None
+
+
+@frappe.whitelist(methods=["GET"])
+def get_customer_default_address(customer: str) -> dict:
+	frappe.get_doc("Customer", customer).check_permission("read")
+	names = _linked_customer_addresses(customer)
+	allowed = frappe.get_list("Address", filters={"name": ["in", names]}, pluck="name", limit_page_length=0) if names else []
+	return {"custom_address": _preferred_customer_address(customer, allowed)}
+
+
 # task actions
 
 @frappe.whitelist()
 def task_action(task, action, technician=None, reject_comment=None):
 	# handle task status transitions, called from task.js and mobile api
 	doc        = frappe.get_doc("Task", task)
+	doc.check_permission("read")
 	roles      = frappe.get_roles()
 	is_support = "Support Team" in roles
 	is_tech    = "Technician"   in roles
@@ -126,6 +175,7 @@ def task_action(task, action, technician=None, reject_comment=None):
 				"new_task": result["new_task"],
 				"new_task_created": True,
 				"material_transfers": result.get("material_transfers", []),
+				"task_details": _task_details(result["new_task"]),
 			}
 
 		emp_name = frappe.db.get_value("Employee", technician, "employee_name")
@@ -215,7 +265,14 @@ def task_action(task, action, technician=None, reject_comment=None):
 		frappe.throw(f"Unknown action: {action}")
 
 	doc.save(ignore_permissions=True)
-	return {"msg": msg, "task_status": doc.status}
+	return {"msg": msg, "task_status": doc.status, "task_details": _task_details(doc.name)}
+
+
+def _task_details(name):
+	doc = frappe.get_doc("Task", name)
+	doc.check_permission("read")
+	doc.apply_fieldlevel_read_permissions()
+	return doc.as_dict()
 
 
 def _reassign_jobs(task_name, new_technician):
