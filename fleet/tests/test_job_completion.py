@@ -1,10 +1,10 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from fleet.fleet.doctype.job.job import job_action
 
 
-class TestJobCompletion(FrappeTestCase):
+class TestJobCompletion(IntegrationTestCase):
     def setUp(self):
         self.previous_user = frappe.session.user
         frappe.set_user("Administrator")

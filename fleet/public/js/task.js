@@ -11,7 +11,11 @@ frappe.ui.form.on('Task', {
 
 	setup(frm) {
 		frm.set_query("custom_address", function (doc) {
+			if (!doc.custom_customer) {
+				return { filters: { name: ["in", []] } };
+			}
 			return {
+				query: "frappe.contacts.doctype.address.address.address_query",
 				filters: {
 					link_doctype: "Customer",
 					link_name: doc.custom_customer,
