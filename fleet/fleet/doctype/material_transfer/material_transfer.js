@@ -20,12 +20,12 @@ frappe.ui.form.on("Material Transfer", {
 	},
 
 	onload: async function (frm) {
-		if (frm.doc.docstatus === 0 && !frm.doc.company) {
+		if (frm.doc.docstatus === 0) {
 			const response = await frappe.call({
 				method: "fleet.fleet.doctype.material_transfer.material_transfer.get_material_transfer_warehouse_config",
 				type: "GET",
 			});
-			if (!frm.doc.company && response.message?.company) {
+			if (response.message?.company && frm.doc.company !== response.message.company) {
 				await frm.set_value("company", response.message.company);
 			}
 		}

@@ -911,13 +911,17 @@ class Job(Document):
 		if not self.assigned_technician:
 			return
 
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not company:
+			frappe.throw(frappe._("Set Default Company in Global Defaults before assigning Job warehouses."))
+
 		# Only re-derive if technician changed (or it's a new doc)
 		before = self.get_doc_before_save()
-		if before and before.get("assigned_technician") == self.assigned_technician and self.technician_warehouse:
+		if before and before.get("assigned_technician") == self.assigned_technician and self.technician_warehouse and frappe.db.get_value("Warehouse", self.technician_warehouse, "company") == company:
 			return  # technician unchanged, don't touch warehouse
 
 		wh = frappe.db.get_value(
-			"Warehouse", {"custom_employee": self.assigned_technician, "disabled": 0}, "name"
+			"Warehouse", {"custom_employee": self.assigned_technician, "disabled": 0, "is_group": 0, "company": company}, "name"
 		)
 		self.technician_warehouse = wh or None
 
@@ -925,14 +929,18 @@ class Job(Document):
 		if not self.customer:
 			return
 
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not company:
+			frappe.throw(frappe._("Set Default Company in Global Defaults before assigning Job warehouses."))
+
 		# Only re-derive if customer changed (or it's a new doc)
 		before = self.get_doc_before_save()
-		if before and before.get("customer") == self.customer and self.customer_warehouse:
+		if before and before.get("customer") == self.customer and self.customer_warehouse and frappe.db.get_value("Warehouse", self.customer_warehouse, "company") == company:
 			return  # customer unchanged, don't touch warehouse
 
 		wh = frappe.db.get_value(
 			"Warehouse",
-			{"custom_customer_name": self.customer, "disabled": 0},
+			{"custom_customer_name": self.customer, "disabled": 0, "is_group": 0, "company": company},
 			"name"
 		)
 		self.customer_warehouse = wh or None

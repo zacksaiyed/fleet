@@ -16,7 +16,8 @@ class TestMaterialTransferCompany(IntegrationTestCase):
             warehouse.db_insert()
             companies.append(name)
             stores.append(warehouse.name)
-        for company, store in zip(companies, stores):
+        frappe.db.set_single_value("Global Defaults", "default_company", companies[0])
+        for company, store in [(companies[1], stores[0])]:
             self.assertEqual(_get_material_transfer_warehouse_config(company)["store_warehouse"], store)
         transfer = frappe.get_doc({"doctype": "Material Transfer", "company": companies[0], "source": stores[0]})
         transfer.before_validate()

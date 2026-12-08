@@ -16,9 +16,9 @@ ROLE_STORE      = "Support Team"
 class MaterialTransfer(Document):
 
 	def before_validate(self):
+		self.company = frappe.db.get_single_value("Global Defaults", "default_company")
 		if not self.company:
-			self.company = frappe.db.get_value("Warehouse", self.source, "company") if self.source else None
-			self.company = self.company or _get_material_transfer_warehouse_config().get("company")
+			frappe.throw(_("Set Default Company in Global Defaults before creating a Material Transfer."))
 		for warehouse in [self.source, self.target] + [row.warehouse for row in (self.get("items") or []) if row.get("warehouse")]:
 			if warehouse and frappe.db.get_value("Warehouse", warehouse, "company") != self.company:
 				frappe.throw(_("Warehouse {0} must belong to Company {1}.").format(warehouse, self.company))
@@ -1143,14 +1143,9 @@ def _set_items_locked(item_codes, locked):
 
 
 def _get_material_transfer_warehouse_config(company=None):
+	company = frappe.db.get_single_value("Global Defaults", "default_company")
 	if not company:
-		company = frappe.db.get_single_value("Global Defaults", "default_company")
-	if not company:
-		company = frappe.defaults.get_user_default("Company")
-	if not company:
-		companies = frappe.get_all("Company", pluck="name", limit_page_length=2)
-		if len(companies) == 1:
-			company = companies[0]
+		frappe.throw(_("Set Default Company in Global Defaults before creating a Material Transfer."))
 
 	store_warehouse = None
 	damage_warehouse = None
