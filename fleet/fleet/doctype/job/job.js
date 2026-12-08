@@ -1312,6 +1312,11 @@ function _toggle_replace_against(frm) {
 
 		if (!grid) return;
 
+		if (is_checkup) {
+			const field = grid.docfields.find(df => df.fieldname === "replace_against");
+			if (field) grid.docfields = [field, ...grid.docfields.filter(df => df.fieldname !== "replace_against")];
+		}
+
 		// 1. Update docfield properties on the grid and meta
 		grid.update_docfield_property("replace_against", "hidden", is_checkup ? 0 : 1);
 		grid.update_docfield_property("replace_against", "in_list_view", is_checkup ? 1 : 0);
@@ -1339,7 +1344,7 @@ function _toggle_replace_against(frm) {
 						col_df.hidden = 0;
 						col_df.in_list_view = 1;
 						col_df.columns = 2;
-						grid.user_defined_columns.push(col_df);
+						grid.user_defined_columns.unshift(col_df);
 					}
 				}
 			}
@@ -1350,7 +1355,7 @@ function _toggle_replace_against(frm) {
 			c => c[0] && c[0].fieldname === "replace_against"
 		);
 
-		if (is_checkup !== has_col) {
+		if (is_checkup !== has_col || (is_checkup && grid.visible_columns?.[0]?.[0]?.fieldname !== "replace_against")) {
 			grid.visible_columns = null;
 			grid.setup_visible_columns();
 			grid.reset_grid();
