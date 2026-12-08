@@ -10,7 +10,25 @@ const ROLE_STORE      = "Support Team";
 // form events
 frappe.ui.form.on("Material Transfer", {
 
-	onload: function (frm) {
+	company: async function (frm) {
+		frm.__mt_warehouse_config = null;
+		frm.__mt_warehouse_config_promise = null;
+		await frm.set_value({ source: null, target: null });
+		for (const row of frm.doc.items || []) row.warehouse = null;
+		frm.refresh_field("items");
+		set_warehouse_filters(frm);
+	},
+
+	onload: async function (frm) {
+		if (frm.doc.docstatus === 0 && !frm.doc.company) {
+			const response = await frappe.call({
+				method: "fleet.fleet.doctype.material_transfer.material_transfer.get_material_transfer_warehouse_config",
+				type: "GET",
+			});
+			if (!frm.doc.company && response.message?.company) {
+				await frm.set_value("company", response.message.company);
+			}
+		}
 		if (frm.doc.docstatus === 0) {
 			set_warehouse_filters(frm);
 		}
@@ -266,13 +284,15 @@ extend_cscript(cur_frm.cscript, new fleet.MaterialTransfer({ frm: cur_frm }));
 // Config is fetched once per form. Purpose changes only re-apply local rules,
 // so an older server callback cannot overwrite a newer filter.
 async function get_mt_warehouse_config(frm) {
-	if (frm.__mt_warehouse_config) {
+	if (frm.__mt_warehouse_config && frm.__mt_warehouse_config.company === frm.doc.company) {
 		return frm.__mt_warehouse_config;
 	}
 
 	if (!frm.__mt_warehouse_config_promise) {
 		frm.__mt_warehouse_config_promise = frappe.call({
 			method: "fleet.fleet.doctype.material_transfer.material_transfer.get_material_transfer_warehouse_config",
+			type: "GET",
+			args: { company: frm.doc.company || null },
 		}).then((r) => {
 			frm.__mt_warehouse_config = r.message || {};
 			return frm.__mt_warehouse_config;
@@ -288,7 +308,7 @@ async function get_mt_warehouse_config(frm) {
 function set_source_query(frm, filters) {
 	frm.set_query("source", function () {
 		return {
-			filters: Object.assign({ is_group: 0 }, filters || {}),
+			filters: Object.assign({ is_group: 0, disabled: 0, company: frm.doc.company || "" }, filters || {}),
 		};
 	});
 }
@@ -296,7 +316,7 @@ function set_source_query(frm, filters) {
 function set_target_query(frm, filters) {
 	frm.set_query("target", function () {
 		return {
-			filters: Object.assign({ is_group: 0 }, filters || {}),
+			filters: Object.assign({ is_group: 0, disabled: 0, company: frm.doc.company || "" }, filters || {}),
 		};
 	});
 }
@@ -358,6 +378,7 @@ function apply_immediate_purpose_queries(frm) {
 }
 
 async function set_warehouse_filters(frm) {
+	if (!frm.doc.company) return;
 	const run_id = (frm.__mt_filter_run_id || 0) + 1;
 	frm.__mt_filter_run_id = run_id;
 
@@ -365,6 +386,7 @@ async function set_warehouse_filters(frm) {
 	apply_immediate_purpose_queries(frm);
 
 	const purpose = frm.doc.purpose || "";
+	const company = frm.doc.company;
 	let cfg;
 	try {
 		cfg = await get_mt_warehouse_config(frm);
@@ -374,7 +396,7 @@ async function set_warehouse_filters(frm) {
 	}
 
 	// Ignore stale calls created by an older refresh/purpose value.
-	if (run_id !== frm.__mt_filter_run_id || purpose !== (frm.doc.purpose || "")) {
+	if (run_id !== frm.__mt_filter_run_id || purpose !== (frm.doc.purpose || "") || company !== frm.doc.company || (company && cfg.company !== company)) {
 		return;
 	}
 
@@ -688,6 +710,7 @@ frappe.ui.form.on("Material Transfer Item", {
 			method: "fleet.fleet.doctype.material_transfer.material_transfer.get_return_warehouse",
 			args: {
 				return_type: row.return_type,
+				company: frm.doc.company,
 			},
 			callback: function (r) {
 				frappe.model.set_value(

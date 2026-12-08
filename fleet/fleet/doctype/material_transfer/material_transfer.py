@@ -15,6 +15,14 @@ ROLE_STORE      = "Support Team"
 # document class
 class MaterialTransfer(Document):
 
+	def before_validate(self):
+		if not self.company:
+			self.company = frappe.db.get_value("Warehouse", self.source, "company") if self.source else None
+			self.company = self.company or _get_material_transfer_warehouse_config().get("company")
+		for warehouse in [self.source, self.target] + [row.warehouse for row in (self.get("items") or []) if row.get("warehouse")]:
+			if warehouse and frappe.db.get_value("Warehouse", warehouse, "company") != self.company:
+				frappe.throw(_("Warehouse {0} must belong to Company {1}.").format(warehouse, self.company))
+
 	def before_insert(self):
 		self.stock_entry = None
 		self.accepted_by = None
@@ -146,7 +154,7 @@ class MaterialTransfer(Document):
 		if not self.purpose:
 			return
 
-		config = _get_material_transfer_warehouse_config()
+		config = _get_material_transfer_warehouse_config(self.company)
 		store_warehouse = config.get("store_warehouse")
 		damage_warehouse = config.get("damage_warehouse")
 		lost_warehouse = config.get("lost_warehouse")
@@ -1192,14 +1200,16 @@ def _get_material_transfer_warehouse_config(company=None):
 	}
 
 
-@frappe.whitelist()
-def get_material_transfer_warehouse_config():
-	return _get_material_transfer_warehouse_config()
+@frappe.whitelist(methods=["GET"])
+def get_material_transfer_warehouse_config(company: str | None = None):
+	if company:
+		frappe.get_doc("Company", company).check_permission("read")
+	return _get_material_transfer_warehouse_config(company)
 
 
 @frappe.whitelist()
-def get_return_warehouse(return_type):
-	config = _get_material_transfer_warehouse_config()
+def get_return_warehouse(return_type, company: str | None = None):
+	config = get_material_transfer_warehouse_config(company)
 	company = config.get("company")
 
 	if not company:
