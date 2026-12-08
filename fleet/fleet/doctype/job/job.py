@@ -136,8 +136,6 @@ class Job(Document):
 				frappe.throw(frappe._("Job must be Pending, In Progress or In Review to complete."))
 			if not (self.completion_comment or "").strip():
 				frappe.throw("Completion comment is mandatory before marking a Job as Completed.")
-			if not any(row.image for row in self.get("job_images") or []):
-				frappe.throw(frappe._("At least one image is required before completing the job."))
 			self._validate_installation_job_requirements()
 
 	def _validate_installation_job_requirements(self):
@@ -279,13 +277,20 @@ class Job(Document):
 		# 5. SIM validation
 		sim_items = items_by_type.get("SIM", [])
 		sim_count = len(sim_items)
-		if gps_items and sim_count == 0:
+		if (gps_items or items_by_type.get("DASHCAM")) and sim_count == 0:
 			frappe.throw(
-				frappe._("Cannot complete {0} job: At least one SIM must remain installed with the GPS Device.").format(task_type),
+				frappe._("Cannot complete {0} job: At least one SIM (Local or IOT) must remain installed with a GPS Device or Dashcam.").format(task_type),
 				title=frappe._("SIM Required"),
 			)
 
-		if sim_count == 2:
+		has_gps_and_dashcam = bool(gps_items and items_by_type.get("DASHCAM"))
+		if has_gps_and_dashcam and sim_count < 2:
+			frappe.throw(
+				frappe._("Cannot complete {0} job: GPS Device and Dashcam together require 2 SIMs.").format(task_type),
+				title=frappe._("SIM Required"),
+			)
+
+		if sim_count == 2 and not has_gps_and_dashcam:
 			types = [s["sim_type"] for s in sim_items]
 			has_iot = "IOT" in types
 			has_local = "LOCAL" in types
@@ -296,7 +301,7 @@ class Job(Document):
 				)
 		elif sim_count > 2:
 			frappe.throw(
-				frappe._("Cannot complete {0} job: Maximum 2 SIMs (1 IOT and 1 Local) are allowed on the vehicle (found {1}).").format(task_type, sim_count),
+				frappe._("Cannot complete {0} job: Maximum 2 SIMs are allowed on the vehicle (found {1}).").format(task_type, sim_count),
 				title=frappe._("Too Many SIMs")
 			)
 
