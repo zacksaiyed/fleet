@@ -15,7 +15,7 @@ def require_admin():
 
     require_login()
 
-    if ADMIN_ROLE not in frappe.get_roles(frappe.session.user):
+    if not {ADMIN_ROLE, "Administrator Application"}.intersection(frappe.get_roles(frappe.session.user)):
 
         frappe.throw(_("Only Admin can perform this action."), frappe.PermissionError)
 
