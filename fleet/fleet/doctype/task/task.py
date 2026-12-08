@@ -598,6 +598,9 @@ def create_jobs_from_dialog(task, job_rows):
 	if isinstance(job_rows, str):
 		job_rows = json.loads(job_rows)
 
+	from fleet.custom_py.completion_lock import assert_task_open
+
+	assert_task_open(task)
 	task_doc = frappe.get_doc("Task", task)
 	technician = task_doc.custom_assign_to or None
 	

@@ -27,7 +27,7 @@ app_home = "/fleet-track"
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/fleet/css/fleet.css"
-# app_include_js = "/assets/fleet/js/fleet.js"
+app_include_js = ["item_copy.bundle.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/fleet/css/fleet.css"
@@ -177,7 +177,7 @@ doc_events = {
         ],
     },
     "Task": {
-        "validate": "fleet.fleet.doctype.task.task.validate",
+        "validate": ["fleet.custom_py.completion_lock.validate_task", "fleet.fleet.doctype.task.task.validate"],
         "on_update": [
             "fleet.override.task.sync_vehicle_data",               # Vehicle sync on Complete
             "fleet.custom_py.task_hooks.on_task_update",           # Create Jobs for new rows
@@ -190,6 +190,8 @@ doc_events = {
         "on_update": "fleet.erpnext_events.employee.sync_user_with_employee"
     },
     "Vehicle": {
+        "before_rename": "fleet.erpnext_events.vehicle_rename.before_rename",
+        "after_rename": "fleet.erpnext_events.vehicle_rename.after_rename",
         "validate": [
             "fleet.erpnext_events.vehicle.validate_vehicle",
             "fleet.erpnext_events.vehicle.capture_pre_save_warehouses"
@@ -346,6 +348,7 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Warehouse Type"},
     {"dt": "Workflow State", "filters": [
         ["name", "in", [

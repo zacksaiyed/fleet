@@ -59,6 +59,7 @@ class SupportDashboardChat {
 		this.realtime_bound = false;
 		this._inject_styles();
 		this._render_shell();
+		this._bind_area_resize();
 		this._load_technicians_then();
 		this._bind_realtime();
 		this._bind_filters();
@@ -72,6 +73,10 @@ class SupportDashboardChat {
 					<div class="sd-tech-list" id="sd-tech-list">
 						<div class="sd-loading-dots"><span></span><span></span><span></span></div>
 					</div>
+				</div>
+				<div class="sd-area-resizer" role="separator" tabindex="0" aria-orientation="horizontal"
+					aria-label="${__('Resize technicians and chat areas')}" aria-valuemin="15" aria-valuemax="75" aria-valuenow="45"
+					title="${__('Drag up or down to resize; double-click to reset')}">
 				</div>
 				<div class="sd-body">
 					<div class="sd-jobs-panel" id="sd-jobs-panel">
@@ -158,6 +163,47 @@ class SupportDashboardChat {
 				</div>
 			</div>
 		`);
+	}
+
+	_bind_area_resize() {
+		const root = this.$main.find('.sd-root')[0];
+		const handle = this.$main.find('.sd-area-resizer')[0];
+		const topbar = this.$main.find('.sd-topbar')[0];
+		const set_split = percent => {
+			const height = root.clientHeight;
+			const maximum = Math.min(75, (height - 176) / height * 100);
+			const minimum = Math.min(15, maximum);
+			this.area_split = Math.max(minimum, Math.min(maximum, percent));
+			topbar.style.flexBasis = this.area_split + '%';
+			handle.setAttribute('aria-valuenow', String(Math.round(this.area_split)));
+		};
+		handle.addEventListener('pointerdown', event => {
+			if (event.button !== 0) return;
+			event.preventDefault();
+			handle.focus({ preventScroll: true });
+			handle.setPointerCapture(event.pointerId);
+			root.classList.add('sd-resizing');
+			const move = pointer => {
+				const bounds = root.getBoundingClientRect();
+				set_split((pointer.clientY - bounds.top) / bounds.height * 100);
+			};
+			const stop = () => {
+				root.classList.remove('sd-resizing');
+				handle.removeEventListener('pointermove', move);
+				handle.removeEventListener('pointerup', stop);
+				handle.removeEventListener('pointercancel', stop);
+			};
+			handle.addEventListener('pointermove', move);
+			handle.addEventListener('pointerup', stop);
+			handle.addEventListener('pointercancel', stop);
+		});
+		handle.addEventListener('dblclick', () => set_split(45));
+		handle.addEventListener('keydown', event => {
+			if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+			event.preventDefault();
+			const current = this.area_split ?? 45;
+			set_split(event.key === 'Home' ? 15 : event.key === 'End' ? 75 : current + (event.key === 'ArrowUp' ? -5 : 5));
+		});
 	}
 
 	_load_technicians_then(callback) {
@@ -588,6 +634,7 @@ class SupportDashboardChat {
 	}
 
 	_render_chat_panel(job) {
+		this.item_updates_only = false;
 		const dot = STATUS_COLORS[job.status] || '#94a3b8';
 		$('#sd-chat-panel').html(`
 			<div class="sd-chat-wrapper">
@@ -605,6 +652,7 @@ class SupportDashboardChat {
 						</div>
 					</div>
 					<div class="sd-chat-header-right">
+						<button type="button" class="sd-open-job-btn" id="sd-item-updates" aria-pressed="false">${__('Item Updates')}</button>
 						${job.task ? `<button class="sd-open-job-btn" onclick="window.open('/app/task/${encodeURIComponent(job.task)}', '_blank')"> Open Task ↗ </button>` : ''}
 						<button class="sd-open-job-btn" onclick="window.open('/app/job/${encodeURIComponent(job.name)}', '_blank')"> Open Job ↗ </button>
 					</div>
@@ -635,6 +683,13 @@ class SupportDashboardChat {
 				this.style.height = '44px';
 				this.style.height = Math.min(this.scrollHeight, 120) + 'px';
 			});
+		$('#sd-item-updates').on('click', () => {
+			this.item_updates_only = !this.item_updates_only;
+			$('#sd-item-updates').attr('aria-pressed', String(this.item_updates_only))
+				.text(this.item_updates_only ? __('All Messages') : __('Item Updates'));
+			this._filter_item_updates();
+			this._scroll_to_bottom();
+		});
 		$('#sd-send-btn').on('click', () => this._send_message());
 	}
 
@@ -691,6 +746,18 @@ class SupportDashboardChat {
 				}
 			},
 		});
+	}
+
+	_filter_item_updates() {
+		const $list = $('#sd-messages-list');
+		$list.find('.sd-updates-empty').remove();
+		const $rows = $list.children('.sd-bubble-row');
+		$rows.each((index, row) => {
+			$(row).toggle(!this.item_updates_only || row.dataset.itemUpdate === 'true');
+		});
+		if (this.item_updates_only && !$rows.filter('[data-item-update="true"]').length) {
+			$('<div class="sd-msgs-empty sd-updates-empty">').text(__('No item updates for this job.')).appendTo($list);
+		}
 	}
 
 	_append_bubble(msg) {
@@ -755,7 +822,7 @@ class SupportDashboardChat {
 		};
 		const rendered = this._render_update_message(content, renderLine);
 		$list.append(`
-			<div class="sd-bubble-row ${is_support ? 'mine' : 'theirs'}">
+			<div class="sd-bubble-row ${is_support ? 'mine' : 'theirs'}" data-item-update="${/^(Installed|Removed|Item|Items|Replaced):\s*$/m.test(content)}">
 				<div class="sd-bubble-wrap">
 					<div class="sd-bubble-name ${is_support ? 'sd-name-right' : ''}">${frappe.utils.escape_html(name)}</div>
 					<div class="sd-bubble ${is_support ? 'sd-bubble-mine' : 'sd-bubble-theirs'}">
@@ -765,6 +832,7 @@ class SupportDashboardChat {
 				</div>
 			</div>
 		`);
+		this._filter_item_updates();
 	}
 
 	_render_update_message(content, renderLine) {
@@ -966,8 +1034,7 @@ class SupportDashboardChat {
 		}
 
 		.sd-root {
-			display: grid;
-			grid-template-rows: repeat(2, minmax(0, 1fr));
+			display: flex; flex-direction: column;
 			height: calc(100vh - 86px);
 			height: calc(100dvh - 86px);
 			flex: none;
@@ -976,7 +1043,17 @@ class SupportDashboardChat {
 			border-radius: 8px; overflow: hidden;
 			border: 1px solid var(--border-color);
 		}
+		.sd-area-resizer {
+			display: flex; align-items: center; justify-content: center; position: relative; z-index: 2;
+			flex: 0 0 1px; cursor: row-resize; touch-action: none;
+			background: var(--border-color); color: var(--text-muted);
+		}
+		.sd-area-resizer::before { content: ''; position: absolute; inset: -6px 0; }
+		.sd-area-resizer:focus { outline: none; color: var(--primary); }
+		.sd-resizing { user-select: none; cursor: row-resize; }
+
 		.sd-topbar {
+			flex: 0 0 45%; min-height: 0; overflow-y: auto;
 			padding: 8px 10px 6px;
 			background: var(--fg-color);
 			border-bottom: 1px solid var(--border-color);
@@ -1060,7 +1137,7 @@ class SupportDashboardChat {
 		}
 		.sd-hidden { display: none !important; }
 
-		.sd-body { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; }
+		.sd-body { display: flex; flex: 1; min-height: 160px; overflow: hidden; }
 
 		.sd-jobs-panel {
 			width: 400px; min-height: 0; flex-shrink: 0; display: flex; flex-direction: column;
