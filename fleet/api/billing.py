@@ -896,6 +896,21 @@ def _resolve_item_removal_status(
     return False, item_is_removed_flag, status_log
 
 
+def _configured_component_exchange_rate(from_currency: str, to_currency: str, date: Any) -> float:
+    if from_currency == to_currency:
+        return 1.0
+    for source, target, inverse in [(from_currency, to_currency, False), (to_currency, from_currency, True)]:
+        rows = frappe.get_all(
+            "Currency Exchange",
+            filters={"from_currency": source, "to_currency": target, "date": ["<=", getdate(date)]},
+            fields=["exchange_rate"], order_by="date desc, creation desc", limit_page_length=1,
+        )
+        if rows and flt(rows[0].exchange_rate) > 0:
+            value = flt(rows[0].exchange_rate)
+            return 1 / value if inverse else value
+    frappe.throw(_("Set a Currency Exchange rate from {0} to {1} on or before {2} before billing.").format(from_currency, to_currency, getdate(date)))
+
+
 def _resolve_installation_rate(
     v_customer_id: str,
     v_customer: Any,
@@ -947,8 +962,12 @@ def _resolve_installation_rate(
     company = frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
     local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
     invoice_currency = "USD" if inv_currency == "USD" else local_currency
-    if not invoice_currency or price_currency not in ("USD", local_currency):
+    if not invoice_currency:
         frappe.throw(_("Cannot determine the currency conversion for customer component {0}.").format(item))
+    if price_currency == "ZMW" and local_currency != "ZMW":
+        return rate * _configured_component_exchange_rate("ZMW", invoice_currency, install_date)
+    if price_currency not in ("USD", local_currency):
+        frappe.throw(_("Unsupported component price currency {0} for Company {1}.").format(price_currency, company))
     if price_currency != invoice_currency and usd_to_local <= 0:
         frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
     if price_currency == "USD" and invoice_currency != "USD":

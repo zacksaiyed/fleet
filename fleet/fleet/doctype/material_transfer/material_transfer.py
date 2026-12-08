@@ -1171,15 +1171,15 @@ def _get_material_transfer_warehouse_config(company=None):
 		if store_warehouse:
 			store_warehouse = frappe.db.exists("Warehouse", {**active_warehouse, "name": store_warehouse})
 		if not store_warehouse:
-			store_warehouse = frappe.db.get_value(
-				"Warehouse", {**active_warehouse, "warehouse_name": ["in", ["Stores", "Store"]]}, "name"
-			)
-		if not store_warehouse:
 			abbr = frappe.db.get_value("Company", company, "abbr")
 			if abbr:
 				store_warehouse = frappe.db.get_value(
 					"Warehouse", {**active_warehouse, "name": ["in", [f"Stores - {abbr}", f"Store - {abbr}"]]}, "name"
 				)
+		if not store_warehouse:
+			store_warehouse = frappe.db.get_value(
+				"Warehouse", {**active_warehouse, "warehouse_name": ["in", ["Stores", "Store"]]}, "name"
+			)
 		if not store_warehouse:
 			store_warehouse = frappe.db.get_value(
 				"Warehouse", {**active_warehouse, "warehouse_type": ["in", ["Stores", "Store"]]}, "name"
