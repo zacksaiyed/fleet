@@ -60,3 +60,7 @@ fleet.patches.backfill_item_billing_currency
 fleet.patches.backfill_missing_customer_billing_company
 
 fleet.patches.add_company_usd_receivable_account
+
+fleet.patches.sync_item_form_layout
+
+fleet.patches.add_company_store_warehouse
