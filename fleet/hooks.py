@@ -399,6 +399,7 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Notification", "filters": [
         ["name", "in", ["Fleet Invoice Pending Approval PDF", "Fleet Final Invoice PDF"]]
     ]},

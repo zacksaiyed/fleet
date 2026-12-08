@@ -57,3 +57,5 @@ fleet.patches.map_item_types_to_item_groups
 fleet.patches.backfill_component_item_type_brand
 fleet.patches.backfill_item_model_currency
 fleet.patches.backfill_item_billing_currency
+
+fleet.patches.add_application_administrator_role
