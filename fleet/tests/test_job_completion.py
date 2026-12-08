@@ -105,6 +105,25 @@ class TestJobCompletion(FrappeTestCase):
             with self.subTest(task_type=task_type), self.assertRaisesRegex(frappe.ValidationError, "At least one SIM"):
                 self.make_job([self.gps], task_type)._validate_installation_job_requirements()
 
+    def test_dashcam_requires_sim_and_accepts_local_or_iot(self):
+        dashcam = self.make_item("DASHCAM")
+        for task_type in ("Installation", "Swap", "Checkup", "Accessory", "Re-Installation"):
+            with self.subTest(task_type=task_type), self.assertRaisesRegex(frappe.ValidationError, "At least one SIM"):
+                self.make_job([dashcam], task_type)._validate_installation_job_requirements()
+        for sim in (self.local_sim, self.iot_sim):
+            self.make_job([dashcam, sim])._validate_installation_job_requirements()
+        self.make_job([dashcam, self.local_sim, self.iot_sim])._validate_installation_job_requirements()
+        with self.assertRaisesRegex(frappe.ValidationError, "require 2 SIMs"):
+            self.make_job([dashcam, self.gps, self.local_sim])._validate_installation_job_requirements()
+        self.make_job([dashcam, self.gps, self.local_sim, self.iot_sim])._validate_installation_job_requirements()
+        another_local = self.make_item("SIM", "Local")
+        self.make_job([dashcam, self.gps, self.local_sim, another_local])._validate_installation_job_requirements()
+        with self.assertRaisesRegex(frappe.ValidationError, "Maximum 2 SIMs"):
+            self.make_job([dashcam, self.gps, self.local_sim, self.iot_sim, another_local])._validate_installation_job_requirements()
+        another_iot = self.make_item("SIM", "IOT")
+        with self.assertRaisesRegex(frappe.ValidationError, "1 must be IOT"):
+            self.make_job([dashcam, self.iot_sim, another_iot])._validate_installation_job_requirements()
+
     def test_one_local_or_iot_sim_is_allowed(self):
         for sim in (self.local_sim, self.iot_sim):
             self.make_job([self.gps, sim])._validate_installation_job_requirements()
@@ -150,7 +169,7 @@ class TestJobCompletion(FrappeTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "At least one SIM"):
             job._validate_installation_job_requirements()
 
-    def test_completion_requires_comment_and_a_nonempty_image(self):
+    def test_completion_requires_comment_but_images_are_optional(self):
         job = self.make_job([self.gps, self.local_sim])
         job.status = "Completed"
         job.completion_comment = "   "
@@ -158,7 +177,6 @@ class TestJobCompletion(FrappeTestCase):
             job.validate()
         job.completion_comment = "Completed"
         job.job_images[0].image = ""
-        with self.assertRaisesRegex(frappe.ValidationError, "At least one image"):
-            job.validate()
-        job.job_images[0].image = "/files/completion-test.png"
+        job.validate()
+        job.set("job_images", [])
         job.validate()

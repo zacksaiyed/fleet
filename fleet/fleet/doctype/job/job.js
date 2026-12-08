@@ -662,10 +662,6 @@ frappe.ui.form.on("Job", {
 			if (["Pending", "In Progress", "In Review"].includes(status)) {
 				frm.add_custom_button(__("Complete"), () => {
 					const proceed = () => {
-						if (!(frm.doc.job_images || []).some(row => row.image)) {
-							frappe.msgprint(__("At least one image is required before completing the job."));
-							return;
-						}
 						frappe.call({
 							method: "fleet.fleet.doctype.job.job.validate_installation_requirements",
 							args: { job: frm.doc.name },
