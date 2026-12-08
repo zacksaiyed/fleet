@@ -27,7 +27,7 @@ app_home = "/fleet-track"
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/fleet/css/fleet.css"
-# app_include_js = "/assets/fleet/js/fleet.js"
+app_include_js = ["item_copy.bundle.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/fleet/css/fleet.css"
@@ -201,6 +201,8 @@ doc_events = {
         "on_update": "fleet.erpnext_events.employee.sync_user_with_employee"
     },
     "Vehicle": {
+        "before_rename": "fleet.erpnext_events.vehicle_rename.before_rename",
+        "after_rename": "fleet.erpnext_events.vehicle_rename.after_rename",
         "validate": [
             "fleet.erpnext_events.vehicle.validate_vehicle",
             "fleet.erpnext_events.vehicle.capture_pre_save_warehouses"
