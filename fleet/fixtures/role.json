@@ -53,8 +53,8 @@
  },
  {
   "doctype": "Role",
-  "name": "Administrator Application",
-  "role_name": "Administrator Application",
+  "name": "Admin Application",
+  "role_name": "Admin Application",
   "desk_access": 1,
   "disabled": 0,
   "is_custom": 1,

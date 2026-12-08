@@ -101,7 +101,7 @@ def get_filter_values(screen, field=None, search=None, start=0, page_length=100)
         frappe.throw(_("Unsupported screen."))
     if frappe.session.user == "Guest":
         frappe.throw(_("Login required."), frappe.PermissionError)
-    if not {"Administrator", "Administrator Application"}.intersection(frappe.get_roles(frappe.session.user)):
+    if not {"Administrator", "Admin Application"}.intersection(frappe.get_roles(frappe.session.user)):
         frappe.throw(_("Only Admin can perform this action."), frappe.PermissionError)
     start = max(cint(start), 0)
     page_length = max(1, min(cint(page_length) or 100, 500))

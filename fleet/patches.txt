@@ -22,3 +22,4 @@ fleet.patches.backfill_vehicle_item_dates
 fleet.patches.backfill_checkup_replace_against
 fleet.patches.correct_ruptela_gps_brands
 fleet.patches.add_application_administrator_role
+fleet.patches.rename_admin_application_role

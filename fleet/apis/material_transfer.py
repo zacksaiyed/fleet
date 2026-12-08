@@ -47,7 +47,7 @@ def _admin():
 
     _login()
 
-    if frappe.session.user != "Administrator" and not {"Admin", "Administrator Application"}.intersection(frappe.get_roles()):
+    if frappe.session.user != "Administrator" and not {"Admin", "Admin Application"}.intersection(frappe.get_roles()):
 
         frappe.throw(_("Admin role required"), frappe.PermissionError)
 

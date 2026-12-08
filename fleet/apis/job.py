@@ -25,7 +25,7 @@ def require_admin():
 
     require_login()
 
-    if not {ADMIN_ROLE, "Administrator Application"}.intersection(frappe.get_roles(frappe.session.user)):
+    if not {ADMIN_ROLE, "Admin Application"}.intersection(frappe.get_roles(frappe.session.user)):
 
         frappe.throw(_("Only Admin can perform this action."), frappe.PermissionError)
 
@@ -50,7 +50,7 @@ DIRECTIONS = {
 
 def _admin():
 
-    if frappe.session.user == 'Guest' or not {'Administrator', 'Administrator Application'}.intersection(frappe.get_roles(frappe.session.user)):
+    if frappe.session.user == 'Guest' or not {'Administrator', 'Admin Application'}.intersection(frappe.get_roles(frappe.session.user)):
 
         frappe.throw(_('Only Administrator can perform this action.'), frappe.PermissionError)
 
