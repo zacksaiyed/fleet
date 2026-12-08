@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 # All server-side methods for the Support Dashboard page.
 
 import frappe
@@ -73,7 +74,7 @@ def _get_tech_warehouse(employee_name, full_name):
     # Primary: match by custom_employee
     wh = frappe.db.get_value(
         "Warehouse",
-        {"custom_employee": employee_name},
+        {"custom_employee": employee_name, "company": global_stock_company()},
         "name"
     )
     if wh:
@@ -215,8 +216,8 @@ def transfer_between_technicians(item_code, from_employee, to_employee):
     Move item from Tech A warehouse → Tech B warehouse.
     Called when technicians interchange devices.
     """
-    from_wh = frappe.db.get_value("Warehouse", {"custom_employee": from_employee}, "name")
-    to_wh   = frappe.db.get_value("Warehouse", {"custom_employee": to_employee}, "name")
+    from_wh = frappe.db.get_value("Warehouse", {"custom_employee": from_employee, "company": global_stock_company()}, "name")
+    to_wh   = frappe.db.get_value("Warehouse", {"custom_employee": to_employee, "company": global_stock_company()}, "name")
 
     if not from_wh or not to_wh:
         frappe.throw("Warehouse not found for one or both technicians.")

@@ -8,6 +8,9 @@ def _get_roles(doc):
 
 
 def _get_root_warehouse(company=None):
+    from fleet.custom_py.warehouse_company import global_stock_company
+
+    company = global_stock_company()
     filters = {"is_group": 1, "parent_warehouse": ["is", "not set"]}
     if company:
         filters["company"] = company

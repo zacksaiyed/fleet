@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import frappe
 from frappe import _
 from fleet.custom_py.item_warehouse import update_item_warehouse
@@ -145,7 +146,7 @@ def after_insert_vehicle(doc, _method=None):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     if not customer_warehouse:
@@ -358,7 +359,7 @@ def on_update_vehicle(doc, _method=None):
     if _is_data_import(doc):
         customer_warehouse = frappe.db.get_value(
             "Warehouse",
-            {"custom_customer_name": doc.custom_customer, "disabled": 0},
+            {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
             "name",
         )
         if customer_warehouse:
@@ -440,7 +441,10 @@ def _get_installed_items_to_transfer(doc, only_newly_installed=False):
 
 
 def _get_store_warehouse():
-    return frappe.db.get_single_value("Stock Settings", "default_warehouse")
+    from fleet.fleet.doctype.material_transfer.material_transfer import _get_material_transfer_warehouse_config
+
+    return _get_material_transfer_warehouse_config()["store_warehouse"]
+
 
 
 def _item_already_in_customer_warehouse(item_code, customer_warehouse):
@@ -513,7 +517,7 @@ def on_update_vehicle(doc, _method=None):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     frappe.log_error(
@@ -655,7 +659,10 @@ def _get_installed_items_to_transfer(doc, only_newly_installed=False):
 
 
 def _get_store_warehouse():
-    return frappe.db.get_single_value("Stock Settings", "default_warehouse")
+    from fleet.fleet.doctype.material_transfer.material_transfer import _get_material_transfer_warehouse_config
+
+    return _get_material_transfer_warehouse_config()["store_warehouse"]
+
 
 
 def _item_already_in_customer_warehouse(item_code, customer_warehouse):
@@ -782,7 +789,7 @@ def capture_pre_save_warehouses(doc, method=None):
             # If the item is already in the customer's warehouse, it means it was already moved/installed, so skip validation.
             customer_warehouse = None
             if doc.custom_customer:
-                customer_warehouse = frappe.db.get_value("Warehouse", {"custom_customer_name": doc.custom_customer}, "name")
+                customer_warehouse = frappe.db.get_value("Warehouse", {"custom_customer_name": doc.custom_customer, "company": global_stock_company()}, "name")
 
             if current_wh and customer_warehouse and current_wh == customer_warehouse:
                 continue
@@ -879,7 +886,7 @@ def _process_manual_stock_transfers(doc):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     if not customer_warehouse:
@@ -1004,13 +1011,13 @@ def move_to_another_customer(vehicle_name, new_customer):
 	if old_customer:
 		old_customer_warehouse = frappe.db.get_value(
 			"Warehouse",
-			{"custom_customer_name": old_customer, "disabled": 0},
+			{"custom_customer_name": old_customer, "disabled": 0, "company": global_stock_company()},
 			"name"
 		)
 
 	new_customer_warehouse = frappe.db.get_value(
 		"Warehouse",
-		{"custom_customer_name": new_customer, "disabled": 0},
+		{"custom_customer_name": new_customer, "disabled": 0, "company": global_stock_company()},
 		"name"
 	)
 	if not new_customer_warehouse:

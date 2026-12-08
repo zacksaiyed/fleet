@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 from erpnext.patches.v11_0 import move_item_defaults_to_child_table_for_multicompany
 from fleet.apis.list_filter_utils import apply_screen_filters, apply_screen_sort
 
@@ -253,7 +254,7 @@ def _warehouse_for_technician(employee):
 
         return None
 
-    return frappe.db.get_value('Warehouse', {'custom_employee': employee, 'disabled': 0}, 'name')
+    return frappe.db.get_value('Warehouse', {'custom_employee': employee, 'disabled': 0, "company": global_stock_company()}, 'name')
 
 def _warehouse_for_customer(customer):
 
@@ -261,7 +262,7 @@ def _warehouse_for_customer(customer):
 
         return None
 
-    return frappe.db.get_value('Warehouse', {'custom_customer_name': customer, 'disabled': 0}, 'name')
+    return frappe.db.get_value('Warehouse', {'custom_customer_name': customer, 'disabled': 0, "company": global_stock_company()}, 'name')
 
 def _check_vehicle(number, customer, task_type):
 

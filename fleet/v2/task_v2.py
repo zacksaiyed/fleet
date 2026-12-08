@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import re
 import json
 import base64
@@ -574,7 +575,7 @@ def get_profile() -> dict:
 
     emp = frappe.get_doc("Employee", employee)
     warehouse = frappe.db.get_value(
-        "Warehouse", {"custom_employee": employee, "disabled": 0}, "name"
+        "Warehouse", {"custom_employee": employee, "disabled": 0, "company": global_stock_company()}, "name"
     )
 
     return {
@@ -2049,8 +2050,7 @@ def create_job_for_task(
         "Warehouse",
         {
             "custom_employee": employee,
-            "disabled": 0,
-        },
+            "disabled": 0, "company": global_stock_company()},
         "name",
     )
 
@@ -2065,8 +2065,7 @@ def create_job_for_task(
             "Warehouse",
             {
                 "custom_customer_name": customer,
-                "disabled": 0,
-            },
+                "disabled": 0, "company": global_stock_company()},
             "name",
         )
 

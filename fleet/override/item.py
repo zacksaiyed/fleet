@@ -106,12 +106,10 @@ def _inject_from_data_import(doc):
 
 
 def _get_store_warehouse():
-	wh = frappe.db.get_value("Warehouse", {"warehouse_name": "Stores", "disabled": 0}, "name")
-	if wh:
-		return wh
-	company = frappe.defaults.get_global_default("company")
-	abbr = frappe.db.get_value("Company", company, "abbr") if company else "FT"
-	return f"Stores - {abbr}"
+    from fleet.fleet.doctype.material_transfer.material_transfer import _get_material_transfer_warehouse_config
+
+    return _get_material_transfer_warehouse_config()["store_warehouse"]
+
 
 
 def set_barcode(doc, barcode_value):

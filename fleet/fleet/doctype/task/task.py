@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import json
 import frappe
 from frappe.utils import now_datetime,nowdate
@@ -238,7 +239,7 @@ def _reassign_jobs(task_name, new_technician):
 		fields=["name"]
 	)
 	tech_warehouse = frappe.db.get_value(
-		"Warehouse", {"custom_employee": new_technician, "disabled": 0}, "name"
+		"Warehouse", {"custom_employee": new_technician, "disabled": 0, "company": global_stock_company()}, "name"
 	)
 	new_tech_email = frappe.db.get_value("Employee", new_technician, "user_id")
 	for j in jobs:
@@ -474,7 +475,7 @@ def _get_technician_warehouse(technician):
 
 	return frappe.db.get_value(
 		"Warehouse",
-		{"custom_employee": technician, "disabled": 0},
+		{"custom_employee": technician, "disabled": 0, "company": global_stock_company()},
 		"name",
 	)
 
@@ -525,7 +526,7 @@ def on_update(doc, method=None):
 		return
 
 	tech_warehouse = frappe.db.get_value(
-		"Warehouse", {"custom_employee": doc.custom_assign_to, "disabled": 0}, "name"
+		"Warehouse", {"custom_employee": doc.custom_assign_to, "disabled": 0, "company": global_stock_company()}, "name"
 	)
 	new_tech_email = frappe.db.get_value("Employee", doc.custom_assign_to, "user_id")
 
@@ -571,7 +572,7 @@ def create_jobs_from_dialog(task, job_rows):
 	# ---------------------------------------
 
 	tech_warehouse = frappe.db.get_value(
-		"Warehouse", {"custom_employee": technician, "disabled": 0}, "name"
+		"Warehouse", {"custom_employee": technician, "disabled": 0, "company": global_stock_company()}, "name"
 	)
 
 	# Pre-validate all vehicle numbers before creating any jobs

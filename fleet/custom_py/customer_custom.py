@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime, today,getdate
@@ -161,13 +162,13 @@ def track_invoice_frequency_change(doc):
 
 def create_customer_warehouse(customer_name):
     """Sahi fieldname (custom_customer_name) ke saath Warehouse check aur create karna"""
-    existing = frappe.db.get_value("Warehouse", {"custom_customer_name": customer_name}, "name")
+    existing = frappe.db.get_value("Warehouse", {"custom_customer_name": customer_name, "company": global_stock_company()}, "name")
     
     if not existing:
         wh = frappe.get_doc({
             "doctype": "Warehouse",
             "warehouse_name": f"{customer_name} - S",
-            "company": frappe.defaults.get_global_default("company") or "SyncWave Corporation",
+            "company": global_stock_company(),
             "custom_customer_name": customer_name,
             "warehouse_type": "Transit",
         })

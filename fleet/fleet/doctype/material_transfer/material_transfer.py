@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 # # Copyright (c) 2026, XBarq Technologies and contributors
 # # For license information, please see license.txt
 
@@ -401,7 +402,7 @@ def get_user_warehouse(user=None):
 	if not employee:
 		return None
 
-	warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee}, "name")
+	warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee, "company": global_stock_company()}, "name")
 	return warehouse or None
 
 

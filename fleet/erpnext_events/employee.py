@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import re
 
 import frappe
@@ -223,14 +224,14 @@ def change_employee_user_password(employee: str, new_password: str):
 
 def _update_warehouse_user(employee_name):
     """Ensure the Warehouse linked to this employee has custom_employee set."""
-    warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee_name}, "name")
+    warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee_name, "company": global_stock_company()}, "name")
 
     if not warehouse:
         # Warehouse may have been created before user_id was saved on Employee.
         # Try to find it by name pattern and backfill custom_employee.
         employee = frappe.get_doc("Employee", employee_name)
         full_name = " ".join(filter(None, [employee.first_name, employee.middle_name, employee.last_name])).strip()
-        company = employee.company
+        company = global_stock_company()
         company_abbr = frappe.db.get_value("Company", company, "abbr")
         warehouse_name = f"{full_name} - {company_abbr}"
         if frappe.db.exists("Warehouse", warehouse_name):
