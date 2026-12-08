@@ -1166,6 +1166,9 @@ def update_job(
     if not frappe.db.exists("Job", {"name": job, "assigned_technician": employee}):
         return _error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
 
+    from fleet.custom_py.completion_lock import assert_job_open
+
+    assert_job_open(job)
     job_doc = frappe.get_doc("Job", job)
 
     if job_doc.status not in ("Pending", "In Progress", "On Hold"):
@@ -1306,6 +1309,9 @@ def upload_job_image(job: str, image_data: str = None, filename: str = None, com
     if not frappe.db.exists("Job", {"name": job, "assigned_technician": employee}):
         return _error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
 
+    from fleet.custom_py.completion_lock import assert_job_open
+
+    assert_job_open(job)
     job_doc = frappe.get_doc("Job", job)
 
     if job_doc.status not in ("Pending", "In Progress", "On Hold"):
