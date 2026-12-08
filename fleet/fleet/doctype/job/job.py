@@ -12,6 +12,9 @@ from frappe.utils import add_to_date, get_datetime, getdate, now_datetime, now
 class Job(Document):
 
 	def before_insert(self):
+		from fleet.custom_py.completion_lock import assert_task_open
+
+		assert_task_open(self.task)
 		if not getattr(self, "creation_date", None):
 			self.creation_date = self.date or (getdate(self.creation) if getattr(self, "creation", None) else frappe.utils.today())
 		if self.task_type in ["Installation", "Accessory", "Swap"]:
@@ -99,7 +102,12 @@ class Job(Document):
 			self.is_chargeable = 1
 
 	def validate(self):
+		from fleet.custom_py.completion_lock import assert_task_open
+
+		assert_task_open(self.task)
 		before = self.get_doc_before_save()
+		if before:
+			assert_task_open(before.task)
 		if before and before.get("status") in ("Completed", "Cancelled"):
 			frappe.throw(
 				f"This job is <b>{before.get('status')}</b> and cannot be modified.",

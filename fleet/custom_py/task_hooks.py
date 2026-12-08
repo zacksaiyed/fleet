@@ -115,7 +115,7 @@ def _sync_task_job_changes_to_jobs(doc):
             ["vehicle_number", "task_type", "title", "status", "date"],
             as_dict=True
         )
-        if not job_values:
+        if not job_values or job_values.status == "Completed":
             continue
 
         task_type = row.task_type

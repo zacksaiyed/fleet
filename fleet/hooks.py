@@ -177,7 +177,7 @@ doc_events = {
         ],
     },
     "Task": {
-        "validate": "fleet.fleet.doctype.task.task.validate",
+        "validate": ["fleet.custom_py.completion_lock.validate_task", "fleet.fleet.doctype.task.task.validate"],
         "on_update": [
             "fleet.override.task.sync_vehicle_data",               # Vehicle sync on Complete
             "fleet.custom_py.task_hooks.on_task_update",           # Create Jobs for new rows

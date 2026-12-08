@@ -1454,6 +1454,9 @@ def update_job(
 
         frappe.throw(_("Job {0} not found.").format(name))
 
+    from fleet.custom_py.completion_lock import assert_job_open
+
+    assert_job_open(name)
     job_doc = frappe.get_doc("Job", name)
 
     if job_doc.status in ("Completed", "Cancelled"):
