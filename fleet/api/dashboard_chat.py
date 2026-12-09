@@ -305,7 +305,7 @@ def get_all_technicians_summary():
         "Employee",
         filters={
             "user_id": ["in", tech_users],
-            "custom_is_warehouse": 1,
+            "custom_is_warehouse": 0,
         },
         pluck="user_id",
     )
@@ -339,6 +339,7 @@ def get_all_technicians_summary():
             })
 
     return technicians
+
 
 @frappe.whitelist()
 def get_technician_jobs(technician, show_completed=0):

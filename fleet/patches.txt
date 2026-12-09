@@ -7,4 +7,3 @@
 
 
 fleet.patches.set_default_customer_company_and_classification
-fleet.patches.set_default_employee_is_warehouse
