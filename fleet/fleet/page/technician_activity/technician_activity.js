@@ -236,7 +236,6 @@
 //         $('body').removeClass('full-width');
 //     }
 // });
-
 frappe.pages['Technician Activity'] = frappe.pages['technician_activity'] || {};
 
 frappe.pages['Technician Activity'].on_page_load = function (wrapper) {
@@ -271,7 +270,7 @@ frappe.pages['Technician Activity'].on_page_load = function (wrapper) {
 				filters: {
 					status: 'Active',
 					designation: 'Technician',
-					custom_show_in_technician_activity: 1
+					custom_is_warehouse: 1
 				},
 				fields: ['name', 'employee_name'],
 				order_by: 'employee_name asc',
@@ -310,7 +309,7 @@ frappe.pages['Technician Activity'].on_page_load = function (wrapper) {
 		let emp_filters = {
 			status: 'Active',
 			designation: 'Technician',
-			custom_show_in_technician_activity: 1
+			custom_is_warehouse: 1
 		};
 
 		let selected_techs = wrapper.tech_field.get_value();

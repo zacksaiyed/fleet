@@ -209,6 +209,9 @@ doc_events = {
         ],
     },
     "Customer": {
+        "autoname": [
+            "fleet.custom_py.customer_custom.autoname_customer"
+        ],
         "validate": [
             "fleet.override.customer_warehouse.validate",
             "fleet.custom_py.customer_custom.validate_customer",

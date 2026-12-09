@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime, today,getdate
+from frappe.model.naming import make_autoname
 
 def validate_customer(doc, method=None):
 
@@ -359,3 +360,15 @@ def validate_customer(doc, method=None):
 
 # def validate_customer(doc, method=None):
 #     sync_company_and_classification(doc)
+
+
+def autoname_customer(doc, method=None):
+    year, month, _ = today().split("-")
+    
+    if doc.get("custom_is_group") and doc.get("customer_name"):
+        cust_name = doc.customer_name.replace(".", "").strip()
+        series = f"TTZ-{year}.-{cust_name}.-.{month}.-.#####"
+    else:
+        series = f"TTZ-{year}.-.{month}.-.#####"
+        
+    doc.name = make_autoname(series, doc=doc)

@@ -290,8 +290,6 @@ def get_tech_unread_total(tech_user):
 
     return int((result[0].total) if result else 0)
 
-
-@frappe.whitelist()
 @frappe.whitelist()
 def get_all_technicians_summary():
     """Support dashboard — one card per technician with live stats."""
@@ -307,7 +305,7 @@ def get_all_technicians_summary():
         "Employee",
         filters={
             "user_id": ["in", tech_users],
-            "custom_show_in_support_dashboard_chat": 1,
+            "custom_is_warehouse": 1,
         },
         pluck="user_id",
     )
@@ -341,44 +339,6 @@ def get_all_technicians_summary():
             })
 
     return technicians
-# def get_all_technicians_summary():
-#     """Support dashboard — one card per technician with live stats."""
-#     tech_users = frappe.get_all(
-#         "Has Role",
-#         filters={"role": "Technician", "parenttype": "User"},
-#         pluck="parent",
-#     )
-#     if not tech_users:
-#         return []
-
-#     technicians = frappe.get_all(
-#         "User",
-#         filters={"name": ["in", tech_users], "enabled": 1},
-#         fields=["name", "full_name", "user_image"],
-#     )
-
-#     for tech in technicians:
-#         employee = _employee_from_user(tech.name)
-#         if employee:
-#             row = frappe.db.sql("""
-#                 SELECT
-#                     COUNT(*)                                                 AS total_jobs,
-#                     COALESCE(SUM(unread_count_support), 0)                   AS total_unread,
-#                     SUM(CASE WHEN status = 'Completed'   THEN 1 ELSE 0 END) AS completed,
-#                     SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress,
-#                     SUM(CASE WHEN status = 'Pending'     THEN 1 ELSE 0 END) AS pending
-#                 FROM `tabJob`
-#                 WHERE assigned_technician = %s
-#             """, employee, as_dict=True)
-#             tech.update(row[0] if row else {})
-#         else:
-#             tech.update({
-#                 "total_jobs": 0, "total_unread": 0,
-#                 "completed":  0, "in_progress":  0, "pending": 0
-#             })
-
-#     return technicians
-
 
 @frappe.whitelist()
 def get_technician_jobs(technician, show_completed=0):
