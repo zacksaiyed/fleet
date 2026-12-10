@@ -280,7 +280,10 @@ doc_events = {
             "fleet.api.advance_outstanding.update_summary"
         ],
         "before_save": "fleet.api.billing.set_pending_customer_approval_date",
-        "before_submit": "fleet.api.billing.before_sales_invoice_submit",
+        "before_submit": [
+            "fleet.custom_py.zra_sales_guard.prepare_sales_submit",
+            "fleet.api.billing.before_sales_invoice_submit"
+        ],
         "on_submit": "fleet.api.billing.on_sales_invoice_submit",
         "on_cancel": "fleet.api.billing.on_sales_invoice_cancel"
     }

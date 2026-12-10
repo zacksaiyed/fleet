@@ -2536,20 +2536,23 @@ def check_tpin_existence(tpin, docname=None, doc_type="Customer"):
     return {"exists": False}
 
 
-@frappe.whitelist()
-def get_default_billing_start_date(customer_id):
+@frappe.whitelist(methods=["GET", "POST"])
+def get_default_billing_start_date(customer_id: str) -> Optional[Any]:
     customer = frappe.get_doc("Customer", customer_id)
-    if customer.custom_last_billed_upto_date:
-        return add_days(getdate(customer.custom_last_billed_upto_date), 1)
-        
+    customer.check_permission("read")
+    next_cycle_start = (
+        add_days(getdate(customer.custom_last_billed_upto_date), 1)
+        if customer.custom_last_billed_upto_date else None
+    )
+
     customer_ids = [customer_id]
     child_customers = frappe.db.get_all("Customer", filters={"custom_parent_customer": customer_id}, fields=["name"])
     customer_ids.extend([c.name for c in child_customers])
     
     vehicles = frappe.get_all("Vehicle", filters={"custom_customer": ["in", customer_ids]}, fields=["name"])
     if not vehicles:
-        return None
-        
+        return next_cycle_start
+
     earliest_date = None
     unbilled_vehicles = [
         v.name for v in vehicles
@@ -2571,17 +2574,21 @@ def get_default_billing_start_date(customer_id):
         for row in v_doc.get("custom_vehicle_item", []):
             if (
                 row.status == "Installed"
-                and row.date
+                and (row.get("date_of_installation") or row.date)
                 and is_vehicle_item_chargeable(v_doc, row.item)
                 and not cint(row.billed)
             ):
-                r_date = getdate(row.date)
+                if is_item_billed_in_other_submitted_invoice(v.name, row.item, include_drafts=True):
+                    continue
+                r_date = getdate(row.get("date_of_installation") or row.date)
                 if not earliest_date or r_date < earliest_date:
                     earliest_date = r_date
                     
     if earliest_date:
-        return earliest_date
-        
+        return min(earliest_date, next_cycle_start) if next_cycle_start else earliest_date
+    if next_cycle_start:
+        return next_cycle_start
+
     earliest_creation = None
     for v in vehicles:
         v_creation = frappe.db.get_value("Vehicle", v.name, "creation")

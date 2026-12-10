@@ -64,3 +64,5 @@ fleet.patches.add_company_usd_receivable_account
 fleet.patches.sync_item_form_layout
 
 fleet.patches.add_company_store_warehouse
+
+fleet.patches.correct_zambia_company_currency_labels
