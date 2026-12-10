@@ -18,12 +18,6 @@ def sync_billing_classification(doc):
         doc.custom_billing_company = classification
     elif company:
         doc.custom_customer_classification = company
-    if doc.custom_customer_classification in (WHITE_COMPANY, BLACK_COMPANY):
-        effective = doc.custom_conversion_effective_date
-        doc.custom_vat_applicable = int(
-            doc.custom_customer_classification == WHITE_COMPANY
-            and (not effective or getdate(effective) <= getdate(today()))
-        )
 
 
 def validate_customer(doc, method=None):

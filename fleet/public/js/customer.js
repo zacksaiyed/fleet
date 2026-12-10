@@ -423,12 +423,6 @@ function show_advance_invoice_dialog(frm) {
                         reqd: 1
                     },
                     {
-                        fieldname: "vat_applicable",
-                        fieldtype: "Check",
-                        label: __("Apply VAT"),
-                        default: frm.doc.custom_vat_applicable ? 1 : 0
-                    },
-                    {
                         fieldname: "waive_subscription",
                         fieldtype: "Check",
                         label: __("Waive Subscription"),
@@ -483,7 +477,6 @@ function show_advance_invoice_dialog(frm) {
                             from_date: values.from_date,
                             to_date: values.to_date,
                             waive_subscription: values.waive_subscription,
-                            vat_applicable: values.vat_applicable ? 1 : 0,
                             vehicle_rows: rows
                         },
                         freeze: true,

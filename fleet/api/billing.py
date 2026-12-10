@@ -398,7 +398,6 @@ def generate_customer_invoice(
     is_advance: Union[bool, str, int] = False,
     waive_subscription: Union[bool, str, int] = False,
     company: Optional[str] = None,
-    vat_applicable: Optional[Union[bool, int, str]] = None,
 ) -> Dict[str, Any]:
     """
     Generate sales invoices for a customer and its branches based on vehicle installations and subscriptions.
@@ -477,7 +476,6 @@ def generate_customer_invoice(
             is_partial=is_partial,
             usd_to_local=usd_to_local,
             company_override=bool(company),
-            vat_applicable=vat_applicable,
         )
         if inv_name:
             created_invoices.append(inv_name)
@@ -1415,43 +1413,6 @@ def _resolve_billing_company(target_customer: Any) -> Tuple[Optional[str], str]:
     return company_name, company_currency
 
 
-def _apply_invoice_taxes(inv: Any, v_cust_doc: Any, company_name: Optional[str]) -> None:
-    """
-    Calculates and configures VAT on net total for the invoice if customer is VAT applicable.
-    """
-    vat_account = frappe.db.get_value("Company", company_name, "custom_vat_account")
-    if not vat_account:
-        vat_account = (
-            frappe.db.get_value("Account", {"company": company_name, "account_type": "Tax", "name": ["like", "%VAT%"]}, "name")
-            or frappe.db.get_value("Account", {"company": company_name, "account_type": "Tax"}, "name")
-        )
-
-    if v_cust_doc and v_cust_doc.custom_vat_applicable and vat_account:
-        default_tax_rate = flt(frappe.db.get_single_value("Fleet Billing Settings", "default_vat_rate") or 0.0)
-        if not default_tax_rate:
-            try:
-                default_tax_rate = flt(frappe.get_single("Fleet Billing Settings").default_vat_rate or 0.0)
-            except Exception:
-                pass
-        if not default_tax_rate:
-            tax_tmpl = frappe.db.get_value("Sales Taxes and Charges Template", {"company": company_name}, "name")
-            if tax_tmpl:
-                tmpl_rate = frappe.db.get_value("Sales Taxes and Charges", {"parent": tax_tmpl, "account_head": vat_account}, "rate")
-                if tmpl_rate:
-                    default_tax_rate = flt(tmpl_rate)
-        if not default_tax_rate:
-            default_tax_rate = 16.0
-
-        inv.append("taxes", {
-            "charge_type": "On Net Total",
-            "account_head": vat_account,
-            "rate": default_tax_rate,
-            "description": "VAT",
-        })
-
-    inv.calculate_taxes_and_totals()
-
-
 def _consolidate_payment_schedule(inv: Any) -> None:
     """
     Consolidates payment schedule entries with identical due dates and normalizes invoice portions.
@@ -1636,7 +1597,6 @@ def _create_sales_invoice_from_group(
     is_partial: bool,
     usd_to_local: float,
     company_override: bool = False,
-    vat_applicable: Optional[Union[bool, int, str]] = None,
 ) -> Optional[str]:
     """
     Builds, configures, and saves a Sales Invoice from a grouped collection of items.
@@ -1780,19 +1740,11 @@ def _create_sales_invoice_from_group(
             item.rate = item.custom_final_rate
             item.amount = item.custom_final_rate * item.qty
 
-    v_cust_doc = customer_map.get(group["customer"])
-    if classification in (WHITE_COMPANY, "White", BLACK_COMPANY, "Black"):
-        v_cust_doc = frappe._dict(custom_vat_applicable=is_white)
-        inv.is_taxed_invoice = int(is_white)
-        inv.taxes = []
-    if vat_applicable is not None:
-        enabled = str(vat_applicable).lower() in ("1", "true")
-        v_cust_doc = frappe._dict(custom_vat_applicable=enabled)
-        inv.is_taxed_invoice = int(enabled)
-        inv.taxes = []
-        if enabled and not (frappe.db.get_value("Company", company_name, "custom_vat_account") or frappe.db.exists("Account", {"company": company_name, "account_type": "Tax"})):
-            frappe.throw(_("Set a VAT account for company {0} before enabling VAT.").format(company_name))
-    _apply_invoice_taxes(inv, v_cust_doc, company_name)
+    # Generated drafts start without taxes; users set them on the Sales Invoice.
+    inv.flags.dont_auto_add_taxes = True
+    inv.taxes_and_charges = None
+    inv.set("taxes", [])
+    inv.calculate_taxes_and_totals()
 
     for idx, item in enumerate(inv.items, 1):
         item.idx = idx
@@ -1807,6 +1759,9 @@ def _create_sales_invoice_from_group(
     _build_fleet_json_structures(inv, invoice_start_date)
 
     inv.insert(ignore_permissions=True)
+    # Party defaults can refill the template during validation without adding rows.
+    if inv.taxes_and_charges:
+        inv.db_set("taxes_and_charges", None, update_modified=False)
     return inv.name
 
 
