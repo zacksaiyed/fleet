@@ -1,7 +1,8 @@
+import re 
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime, today,getdate
-from frappe.model.naming import make_autoname
+from frappe.model.naming import make_autoname, getseries
 
 def validate_customer(doc, method=None):
 
@@ -361,14 +362,19 @@ def validate_customer(doc, method=None):
 # def validate_customer(doc, method=None):
 #     sync_company_and_classification(doc)
 
-
 def autoname_customer(doc, method=None):
-    year, month, _ = today().split("-")
-    
-    if doc.get("custom_is_group") and doc.get("customer_name"):
-        cust_name = doc.customer_name.replace(".", "").strip()
-        series = f"TTZ-{year}.-{cust_name}.-.{month}.-.#####"
-    else:
-        series = f"TTZ-{year}.-.{month}.-.#####"
+    # Sabhi customers ke liye common 5-digit counter (00001, 00002, 00003...)
+    serial_no = getseries("TTZ-CUSTOMER-", 5)
+
+    # Check karein ki ye Child customer hai (custom_is_group untick hai aur parent select hai)
+    if not doc.get("custom_is_group") and doc.get("custom_parent_customer"):
+        parent_name = frappe.db.get_value("Customer", doc.custom_parent_customer, "customer_name")
         
-    doc.name = make_autoname(series, doc=doc)
+        if parent_name:
+            clean_parent_name = re.sub(r'[^A-Za-z0-9]', '', parent_name)
+            doc.name = f"TTZ-{clean_parent_name}-{serial_no}"
+        else:
+            doc.name = f"TTZ-{serial_no}"
+    else:
+        # Parent customer ke liye
+        doc.name = f"TTZ-{serial_no}"
