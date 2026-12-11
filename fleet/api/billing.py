@@ -1254,8 +1254,7 @@ def _collect_all_billing_items(
 
             for item, last_act_date in items_in_month.items():
                 item_type = frappe.db.get_value("Item", item, "custom_item_type")
-                if (item_type or "").strip().casefold() == "sim":
-                    continue
+                is_sim = (item_type or "").strip().casefold() == "sim"
                 if item not in covered_vehicle_items and not (is_vehicle_item_chargeable(vehicle_doc, item) if company else is_vehicle_item_eligible_for_invoice(vehicle_doc, item, month_end)):
                     continue
 
@@ -1318,6 +1317,9 @@ def _collect_all_billing_items(
                             "vehicle_classification": v_class,
                             "invoice_item": installation_item,
                         })
+
+                    if is_sim:
+                        continue
 
                     # --- CONDITION B: SUBSCRIPTION CHARGE ---
                     sub_item = _build_subscription_invoice_item(

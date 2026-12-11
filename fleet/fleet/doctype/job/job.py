@@ -1053,24 +1053,41 @@ class Job(Document):
 					+ "<br>".join(missing_items)
 				)
 
-		# Installed: technician warehouse → customer warehouse
+		# Verify every installed item before changing warehouse metadata.
 		installed_to_transfer = []
+		already_with_customer = []
+		missing_installed = []
 		for r in installed:
-			qty = frappe.db.get_value(
-				"Bin",
-				{"item_code": r.item, "warehouse": self.technician_warehouse},
-				"actual_qty"
-			) or 0
-			if qty > 0:
+			qty = flt(frappe.db.get_value(
+				"Bin", {"item_code": r.item, "warehouse": self.technician_warehouse}, "actual_qty"
+			))
+			if qty >= 1:
 				installed_to_transfer.append(r)
+			elif flt(frappe.db.get_value(
+				"Bin", {"item_code": r.item, "warehouse": self.customer_warehouse}, "actual_qty"
+			)) >= 1:
+				already_with_customer.append(r)
 			else:
-				from fleet.custom_py.item_warehouse import update_item_warehouse
+				missing_installed.append(r.item)
+		if missing_installed:
+			frappe.throw(frappe._(
+				"Cannot complete Job. Installed items need at least 1 unit in technician warehouse {0} "
+				"or must already exist in customer warehouse {1}: {2}"
+			).format(
+				frappe.utils.escape_html(self.technician_warehouse),
+				frappe.utils.escape_html(self.customer_warehouse),
+				", ".join(frappe.utils.escape_html(item) for item in missing_installed),
+			))
+		if already_with_customer:
+			from fleet.custom_py.item_warehouse import update_item_warehouse
+			for r in already_with_customer:
 				update_item_warehouse(r.item, self.customer_warehouse)
 
-		# Installed: technician warehouse → customer warehouse
-		# Removed:   customer warehouse  → technician warehouse (only items destined for technician)
+		if installed_to_transfer:
+			self._create_installation_material_transfer(installed_to_transfer)
+
+		# Removed items retain their existing customer-to-technician movement.
 		for items, src, tgt in [
-			(installed_to_transfer, self.technician_warehouse, self.customer_warehouse),
 			(removed_to_tech, self.customer_warehouse, self.technician_warehouse),
 		]:
 			if not items:
@@ -1095,6 +1112,22 @@ class Job(Document):
 				update_item_warehouse(r.item, tgt)
 
 		return True
+
+	def _create_installation_material_transfer(self, items):
+		from frappe.model.workflow import run_workflow_transition
+
+		mt = frappe.get_doc({
+			"doctype": "Material Transfer", "source": self.technician_warehouse,
+			"target": self.customer_warehouse, "purpose": "Technician to Customer",
+			"job": self.name,
+			"items": [{"item": row.item} for row in items],
+		})
+		mt.insert(ignore_permissions=True)
+		mt = run_workflow_transition(mt, "Transfer Material")
+		mt = run_workflow_transition(mt, "Approve")
+		if mt.workflow_state != "Approved" or not frappe.db.get_value("Material Transfer", mt.name, "stock_entry"):
+			frappe.throw(frappe._("Job Material Transfer was not approved with a Stock Entry."))
+		return mt.name
 
 	def _create_removal_material_transfer(self, items):
 		if not items:

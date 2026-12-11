@@ -68,3 +68,5 @@ fleet.patches.add_company_store_warehouse
 fleet.patches.correct_zambia_company_currency_labels
 
 fleet.patches.sync_digitax_schema_before_backfill
+
+fleet.patches.allow_completed_job_material_transfer

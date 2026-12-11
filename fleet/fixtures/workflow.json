@@ -194,6 +194,24 @@
     "send_email_to_creator": 0,
     "state": "Approval Pending",
     "workflow_builder_id": null
+   },
+   {
+    "doctype": "Workflow Transition",
+    "state": "Initiated",
+    "action": "Transfer Material",
+    "next_state": "Approval Pending",
+    "allowed": "Support Team",
+    "allow_self_approval": 1,
+    "condition": "doc.purpose == \"Technician to Customer\" and doc.job and frappe.db.get_value(\"Job\", doc.job, \"status\") == \"Completed\" and frappe.db.get_value(\"Job\", doc.job, \"technician_warehouse\") == doc.source and frappe.db.get_value(\"Job\", doc.job, \"customer_warehouse\") == doc.target"
+   },
+   {
+    "doctype": "Workflow Transition",
+    "state": "Approval Pending",
+    "action": "Approve",
+    "next_state": "Approved",
+    "allowed": "Support Team",
+    "allow_self_approval": 1,
+    "condition": "doc.purpose == \"Technician to Customer\" and doc.job and frappe.db.get_value(\"Job\", doc.job, \"status\") == \"Completed\" and frappe.db.get_value(\"Job\", doc.job, \"technician_warehouse\") == doc.source and frappe.db.get_value(\"Job\", doc.job, \"customer_warehouse\") == doc.target"
    }
   ],
   "workflow_data": null,

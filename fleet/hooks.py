@@ -172,6 +172,11 @@ has_permission = {
 # ---------------
 # Override standard doctype classes
 
+# Item opening stock customization is disabled; use standard ERPNext behavior.
+# extend_doctype_class = {
+#     "Item": ["fleet.override.item_opening_stock.ImportedItemOpeningStock"],
+# }
+
 override_doctype_class = {
     "Data Import": "fleet.override.data_import.CustomDataImport"
 }
