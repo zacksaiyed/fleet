@@ -117,7 +117,7 @@ def task_action(task, action, technician=None, reject_comment=None):
 				# Kyunki aapne Technician ko permission de di hai, ab ye error nahi dega
 				apply_workflow(mt_doc, "Approve")
 
-			tech_email = frappe.db.get_value("Employee", doc.custom_assign_to, "user_id")
+		tech_email = frappe.db.get_value("Employee", doc.custom_assign_to, "user_id")
 		if tech_email:
 			active_jobs = frappe.get_all(
 				"Job", 
