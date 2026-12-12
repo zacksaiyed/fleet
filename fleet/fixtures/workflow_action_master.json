@@ -77,5 +77,10 @@
   "doctype": "Workflow Action Master",
   "name": "Customer Approve",
   "workflow_action_name": "Customer Approve"
+ },
+ {
+  "doctype": "Workflow Action Master",
+  "name": "Send for Customer Approval",
+  "workflow_action_name": "Send for Customer Approval"
  }
 ]

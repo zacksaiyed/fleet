@@ -414,7 +414,7 @@ fixtures = [
         ]]
     ]},
     {"dt": "Workflow Action Master", "filters": [
-        ["name", "in", ["Send for Review", "Approve", "Customer Approve", "Reject", "Cancel"]]
+        ["name", "in", ["Send for Review", "Send for Customer Approval", "Approve", "Customer Approve", "Reject", "Cancel"]]
     ]},
     {"dt": "Custom DocPerm", "filters": [
         ["role", "in", ["Fleet Administrator", "Fleet Manager"]]
