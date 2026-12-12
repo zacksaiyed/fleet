@@ -38,6 +38,8 @@ def download_report(from_date: str | None = None, to_date: str | None = None, cu
         sheet = workbook.create_sheet(title)
         sheet.append(headers)
         for row in rows:
+            if title == "Vehicles and SIM":
+                row = [*row[:-1], None]
             sheet.append([_excel_value(value) for value in row])
     output = BytesIO()
     workbook.save(output)
