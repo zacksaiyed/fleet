@@ -156,7 +156,7 @@ frappe.ui.form.on("Customer", {
                         indicator: "green"
                     });
                     frm.reload_doc();
-                } else if (r.message && r.message.status === "error") {
+                } else if (r.message && ["error", "info"].includes(r.message.status)) {
                     frappe.msgprint({
                         title: __("Billing Error"),
                         indicator: "red",
@@ -224,12 +224,14 @@ function show_vehicle_invoice_dialog(frm) {
                     }
                     let d;
                     function update_vehicle_invoice_end_date() {
-                        if (!d) return;
+                        if (!d || frm.doc.custom_ignore_billing_cycle) return;
                         const from_date = d.get_value("from_date");
                         if (!from_date) return;
                         const months = invoice_frequency;
-                        const cycle_start = frm.doc.custom_ignore_billing_cycle ? from_date : `${from_date.slice(0, 7)}-01`;
-                        d.set_value("to_date", frappe.datetime.add_days(frappe.datetime.add_months(cycle_start, months), -1));
+                        const month = parseInt(from_date.slice(5, 7), 10);
+                        const end_month = Math.min(Math.ceil(month / months) * months, 12);
+                        const end_start = `${from_date.slice(0, 4)}-${String(end_month).padStart(2, "0")}-01`;
+                        d.set_value("to_date", frappe.datetime.add_days(frappe.datetime.add_months(end_start, 1), -1));
                     }
                     
                     d = new frappe.ui.Dialog({
@@ -423,12 +425,6 @@ function show_advance_invoice_dialog(frm) {
                         reqd: 1
                     },
                     {
-                        fieldname: "vat_applicable",
-                        fieldtype: "Check",
-                        label: __("Apply VAT"),
-                        default: frm.doc.custom_vat_applicable ? 1 : 0
-                    },
-                    {
                         fieldname: "waive_subscription",
                         fieldtype: "Check",
                         label: __("Waive Subscription"),
@@ -483,7 +479,6 @@ function show_advance_invoice_dialog(frm) {
                             from_date: values.from_date,
                             to_date: values.to_date,
                             waive_subscription: values.waive_subscription,
-                            vat_applicable: values.vat_applicable ? 1 : 0,
                             vehicle_rows: rows
                         },
                         freeze: true,
@@ -605,6 +600,22 @@ function load_vehicle_activities(frm) {
 }
 
 frappe.ui.form.on("Customer Component Price", {
+    async brand(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        const brand = row.brand;
+        if (!brand) return;
+        const { message } = await frappe.db.get_value("Brand", brand,
+            ["custom_billing_price", "custom_price_currency", "custom_item_type"]);
+        if (!message || row.brand !== brand) return;
+        await frappe.model.set_value(cdt, cdn, {
+            default_price: message.custom_billing_price || 0,
+            default_price_currency: message.custom_price_currency,
+            item_type: message.custom_item_type,
+            customer_price: message.custom_billing_price || 0,
+            price_currency: message.custom_price_currency || "ZMW"
+        });
+        row.__previous_price_currency = message.custom_price_currency || "ZMW";
+    },
     custom_customer_component_price_add(frm, cdt, cdn) {
         const row = locals[cdt][cdn];
         row.__previous_price_currency = row.price_currency || "ZMW";

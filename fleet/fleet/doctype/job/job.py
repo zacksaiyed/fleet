@@ -1333,6 +1333,7 @@ class Job(Document):
 					vi        = vehicle_items[row.item]
 					vi.status = "Installed"
 					vi.date_of_installation   = self.date
+					vi.date_of_removal = None
 					vi.is_chargeable = is_ch
 					vi.chargeable_reason = reason
 					vi.chargeable_reason_description = desc
@@ -1612,43 +1613,23 @@ class Job(Document):
 				if row.installed_or_removed != "Installed":
 					continue
 
-				item_doc = frappe.db.get_value(
-					"Item",
-					row.item,
-					["custom_model", "custom_default_billing_price", "custom_default_billing_currency", "brand", "item_name"],
-					as_dict=True
-				) or {}
-
-				model = item_doc.get("custom_model")
-				if not model and item_doc.get("brand"):
-					model = frappe.db.get_value("Item Model", {"brand": item_doc.get("brand")}, "name")
-				if not model:
-					model = frappe.db.get_value("Item Model", row.item, "name") or frappe.db.get_value("Item Model", item_doc.get("item_name"), "name")
-
-				if not model:
+				brand = frappe.db.get_value("Item", row.item, "brand")
+				if not brand:
 					continue
-
-				item_price = flt(item_doc.get("custom_default_billing_price") or 0)
-				model_price = 0
-				if frappe.db.exists("DocType", "Item Model"):
-					model_details = frappe.db.get_value("Item Model", model, ["price", "price_currency"], as_dict=True) or {}
-					model_price = flt(model_details.get("price") or 0)
-
-				default_price = model_price or item_price
-				customer_price = item_price or model_price
-
-				existing_rows = customer.get("custom_customer_component_price", {"model": model})
-
-				if existing_rows:
+				brand_details = frappe.db.get_value(
+					"Brand", brand, ["custom_billing_price", "custom_price_currency"], as_dict=True
+				) or {}
+				brand_price = flt(brand_details.get("custom_billing_price"))
+				if customer.get("custom_customer_component_price", {"brand": brand}):
 					continue
 				customer.append("custom_customer_component_price", {
-					"model": model,
-					"default_price": default_price,
+					"brand": brand,
+					"default_price": brand_price,
 					"effective_from": self.completed_on_support or nowdate(),
 					"last_vehicle": self.vehicle_number,
 					"last_job": self.name,
-					"customer_price": customer_price,
-					"price_currency": (model_details.get("price_currency") or price_currency) if not item_price and model_price else (item_doc.get("custom_default_billing_currency") or price_currency),
+					"customer_price": brand_price,
+					"price_currency": brand_details.get("custom_price_currency") or price_currency,
 				})
 				updated = True
 

@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "customer",
+  "brand",
   "model",
   "rate",
   "price_currency",
@@ -27,7 +28,10 @@
    "fieldname": "model",
    "fieldtype": "Link",
    "label": "Model",
-   "options": "Item Model"
+   "options": "Item Model",
+   "hidden": 1,
+   "read_only": 1,
+   "in_list_view": 0
   },
   {
    "fieldname": "rate",
@@ -70,6 +74,14 @@
    "fieldtype": "Link",
    "label": "Price Currency",
    "options": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "label": "Brand",
+   "options": "Brand",
+   "reqd": 1,
    "in_list_view": 1
   }
  ],

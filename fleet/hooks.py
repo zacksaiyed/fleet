@@ -62,6 +62,7 @@ doctype_js = {
 
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 doctype_list_js = {
+  "Vehicle Activities": "public/js/vehicle_activity_report_list.js",
   "Sales Invoice": "public/js/sales_invoice_list.js",
   "Item":     "public/js/item_list.js",
   "Customer": "public/js/customer_list.js",
@@ -223,6 +224,7 @@ doc_events = {
         ]
     },
     "Customer": {
+        "autoname": "fleet.custom_py.customer_custom.autoname_customer",
         "validate": [
             "fleet.override.customer_warehouse.validate",
             "fleet.custom_py.customer_custom.validate_customer",
@@ -248,8 +250,8 @@ doc_events = {
         "before_validate": "fleet.override.item.set_item_group_from_type",
         "on_update": "fleet.override.item.on_item_update"
     },
-    "Item Model": {
-        "on_update": "fleet.override.item.on_item_model_update"
+    "Brand": {
+        "on_update": "fleet.override.item.on_brand_update"
     },
     "Payment Ledger Entry": {
         "on_update": "fleet.api.billing.refresh_paid_billing_flags"

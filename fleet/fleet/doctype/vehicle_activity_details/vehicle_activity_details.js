@@ -27,8 +27,23 @@ frappe.ui.form.on("Vehicle Activity Details", {
 	},
 
 	vehicle(frm) {
+		frm.set_value("classification", "");
 		if (frm.doc.item) {
 			frm.set_value("item", null);
 		}
 	},
+
+	async item(frm) {
+		const item = frm.doc.item;
+		if (!item) {
+			frm.set_value("classification", "");
+			return;
+		}
+		const { message } = await frappe.db.get_value("Item", item, "custom_sim_type");
+		if (frm.doc.item !== item) return;
+		const sim_type = (message?.custom_sim_type || "").toUpperCase();
+		frm.set_value("classification", { LOCAL: "Local", IOT: "CB", CB: "CB" }[sim_type] || "");
+	},
+
+
 });

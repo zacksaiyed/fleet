@@ -11,6 +11,7 @@
   "vehicle",
   "last_activity_date",
   "item",
+  "classification",
   "vehicle_activity"
  ],
  "fields": [
@@ -45,7 +46,7 @@
    "fieldname": "item",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Item",
+   "label": "SIM Item",
    "options": "Item"
   },
   {
@@ -53,6 +54,14 @@
    "fieldtype": "Link",
    "label": "Vehicle Activity",
    "options": "Vehicle Activities"
+  },
+  {
+   "fieldname": "classification",
+   "fieldtype": "Select",
+   "label": "Classification",
+   "options": "\nLocal\nCB",
+   "read_only": 1,
+   "in_list_view": 1
   }
  ],
  "grid_page_length": 50,

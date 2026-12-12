@@ -6,9 +6,9 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "brand",
   "model",
   "item_type",
-  "brand",
   "default_price",
   "default_price_currency",
   "column_break_aezv",
@@ -25,13 +25,15 @@
    "columns": 1,
    "fieldname": "model",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Model",
-   "options": "Item Model"
+   "options": "Item Model",
+   "hidden": 1,
+   "read_only": 1
   },
   {
    "columns": 1,
-   "fetch_from": "model.item_type",
+   "fetch_from": "brand.custom_item_type",
    "fieldname": "item_type",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -41,16 +43,15 @@
   },
   {
    "columns": 1,
-   "fetch_from": "model.brand",
    "fieldname": "brand",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Brand",
    "options": "Brand",
-   "read_only": 1
+   "reqd": 1
   },
   {
-   "fetch_from": "model.price",
+   "fetch_from": "brand.custom_billing_price",
    "fieldname": "default_price",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -110,7 +111,7 @@
    "in_list_view": 0
   },
   {
-   "fetch_from": "model.price_currency",
+   "fetch_from": "brand.custom_price_currency",
    "fieldname": "default_price_currency",
    "fieldtype": "Link",
    "label": "Default Price Currency",

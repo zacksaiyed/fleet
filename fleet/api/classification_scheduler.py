@@ -15,6 +15,12 @@ def compute_vehicle_monthly_classification(vehicle_name, date):
     month_start = getdate(f"{t_date.year}-{t_date.month:02d}-01")
     month_end = add_days(add_months(month_start, 1), -1)
 
+    from fleet.api.sim_activity import get_sim_day_counts
+
+    sim_counts = get_sim_day_counts(vehicle_name, date)
+    if sim_counts and sim_counts["CB"] != sim_counts["LOCAL"]:
+        return "CB" if sim_counts["CB"] > sim_counts["LOCAL"] else "LOCAL"
+
     history = frappe.db.get_all(
         "Vehicle Classification History",
         filters=[

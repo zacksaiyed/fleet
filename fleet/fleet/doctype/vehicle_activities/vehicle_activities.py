@@ -24,6 +24,8 @@ FIELD_ALIASES = {
 		"plate_no",
 	},
 	"customer": {
+		"customer id",
+		"customer_id",
 		"customer",
 		"customer name",
 		"customer_name",
@@ -34,13 +36,9 @@ FIELD_ALIASES = {
 		"item",
 		"item code",
 		"item_code",
-		"device",
-		"device id",
-		"device_id",
-		"gps",
-		"gps device",
-		"gps_device",
-		"imei",
+		"sim",
+		"sim item",
+		"sim_item",
 		"vehicle item",
 		"vehicle_item",
 	},
@@ -58,7 +56,11 @@ FIELD_ALIASES = {
 
 class VehicleActivities(Document):
 	def validate(self):
-		pass
+		if self.is_bulk:
+			self.customer = None
+			self.customer_name = None
+		elif not self.customer:
+			frappe.throw(frappe._("Select a Customer or enable Is Bulk."))
 
 	def after_insert(self):
 		if not getattr(self.flags, "in_background_job", False):
@@ -122,6 +124,8 @@ class VehicleActivities(Document):
 				continue
 
 			result = self._validate_activity_row(row_dict, field_map, row_number)
+			if result.get("skip"):
+				continue
 			if result.get("vehicle"):
 				csv_vehicles.add(result["vehicle"])
 
@@ -204,6 +208,13 @@ class VehicleActivities(Document):
 	def _validate_activity_row(self, row_dict, field_map, row_number):
 		raw_vehicle = self._get_value(row_dict, field_map, "vehicle")
 		raw_customer = self._get_value(row_dict, field_map, "customer")
+		if not self.is_bulk and self.customer:
+			vehicle = self._get_vehicle(raw_vehicle) if raw_vehicle else None
+			owner = frappe.db.get_value("Vehicle", vehicle, "custom_customer") if vehicle else None
+			row_customer = self._get_customer(raw_customer) if raw_customer else None
+			# Vehicle ownership takes precedence so mismatched customer cells remain visible errors.
+			if (owner and owner != self.customer) or (not owner and row_customer and row_customer != self.customer):
+				return {"skip": True}
 		raw_item = self._get_value(row_dict, field_map, "item")
 		raw_activity_date = self._get_value(row_dict, field_map, "last_activity_date")
 
@@ -230,8 +241,8 @@ class VehicleActivities(Document):
 		item = self._get_item(raw_item)
 		if not item:
 			return self._row_error(f"Item not found: {raw_item}", meta, vehicle=vehicle, item=raw_item)
-		if frappe.db.get_value("Item", item, "custom_item_type") != "GPS Device":
-			return self._row_error("Only GPS Device items are allowed.", meta, vehicle=vehicle, item=item)
+		if frappe.db.get_value("Item", item, "custom_item_type") != "SIM":
+			return self._row_error("Only SIM items are allowed.", meta, vehicle=vehicle, item=item)
 		vehicle_customer = frappe.db.get_value("Vehicle", vehicle, "custom_customer")
 		if self.customer and self.customer != vehicle_customer:
 			return self._row_error("Vehicle does not belong to the selected customer.", meta, vehicle=vehicle)
@@ -257,77 +268,12 @@ class VehicleActivities(Document):
 						item=item,
 					)
 
-		# 2. GPS Installation Status Log Check
-		# First check if the item was ever installed at all
-		installations = frappe.db.get_all(
-			"GPS Installation Status Log",
-			filters={
-				"vehicle": vehicle,
-				"item": item,
-				"event_type": "Installed"
-			},
-			fields=["event_date"],
-			order_by="event_date asc, creation asc",
-			limit=1
-		)
+		from fleet.fleet.doctype.vehicle_activity_details.vehicle_activity_details import validate_sim_activity
 
-		manual_installation_date = None
-		if not installations:
-			vehicle_items = frappe.get_all(
-				"Vehicle Item",
-				filters={"parent": vehicle, "item": item, "status": "Installed"},
-				fields=["date_of_installation", "date"],
-			)
-			manual_dates = [
-				self._parse_date(row.date_of_installation or row.date)
-				for row in vehicle_items if row.date_of_installation or row.date
-			]
-			manual_installation_date = min(manual_dates) if manual_dates else None
-
-		if not installations and not manual_installation_date:
-			return self._row_error(
-				f"Item {item} was never installed on vehicle {vehicle}.",
-				meta,
-				vehicle=vehicle,
-				item=item,
-			)
-
-		first_install_date = installations[0].event_date if installations else manual_installation_date
-		if activity_date < first_install_date:
-			return self._row_error(
-				f"Activity date {raw_activity_date} is before the installation date {first_install_date} of item {item} on vehicle {vehicle}.",
-				meta,
-				vehicle=vehicle,
-				item=item,
-			)
-
-		# Now check the status as of the activity_date
-		gps_logs = frappe.db.get_all(
-			"GPS Installation Status Log",
-			filters={
-				"vehicle": vehicle,
-				"item": item,
-				"event_date": ["<=", activity_date]
-			},
-			fields=["event_type", "event_date"],
-			order_by="event_date desc, creation desc",
-			limit=1
-		)
-
-		if not gps_logs and not manual_installation_date:
-			return self._row_error(
-				f"Item {item} was not installed on vehicle {vehicle} on or before {raw_activity_date}.",
-				meta,
-				vehicle=vehicle,
-				item=item,
-			)
-		elif gps_logs and gps_logs[0].event_type == "Removed":
-			return self._row_error(
-				f"Item {item} was removed from vehicle {vehicle} on or before {raw_activity_date}.",
-				meta,
-				vehicle=vehicle,
-				item=item,
-			)
+		try:
+			validate_sim_activity(vehicle, item, activity_date)
+		except frappe.ValidationError as exc:
+			return self._row_error(str(exc), meta, vehicle=vehicle, item=item)
 
 		vehicle_customer = frappe.db.get_value("Vehicle", vehicle, "custom_customer")
 		customer = self._get_customer(raw_customer) if raw_customer else (self.customer or vehicle_customer)
@@ -356,23 +302,30 @@ class VehicleActivities(Document):
 		}
 
 	def _add_missing_vehicles(self, csv_vehicles):
-		gps_vehicles = frappe.db.sql(
+		sim_vehicles = frappe.db.sql(
 			"""SELECT DISTINCT detail.parent FROM `tabVehicle Item` detail
 			   JOIN `tabItem` item ON item.name = detail.item
-			   WHERE detail.status = 'Installed' AND item.custom_item_type = 'GPS Device'""",
+			   WHERE detail.status = 'Installed' AND item.custom_item_type = 'SIM'""",
 			pluck=True,
 		)
-		gps_vehicles = set(gps_vehicles)
+		sim_vehicles = set(sim_vehicles)
 		filters = {}
 		if self.customer:
 			filters["custom_customer"] = self.customer
+		else:
+			customers = frappe.get_all(
+				"Vehicle", filters={"name": ["in", list(csv_vehicles)]}, pluck="custom_customer"
+			) if csv_vehicles else []
+			if not customers:
+				return
+			filters["custom_customer"] = ["in", list(set(customers))]
 		for vehicle in frappe.get_all(
 			"Vehicle",
 			filters=filters,
 			fields=["name", "license_plate", "custom_customer"],
 			order_by="name asc",
 		):
-			if vehicle.name not in gps_vehicles or vehicle.name in csv_vehicles:
+			if vehicle.name not in sim_vehicles or vehicle.name in csv_vehicles:
 				continue
 
 			self._add_error(
@@ -432,7 +385,9 @@ class VehicleActivities(Document):
 					return val
 
 				if to_date_obj(csv_date) != to_date_obj(existing_date):
-					frappe.db.set_value("Vehicle Activity Details", doc_name, "last_activity_date", csv_date)
+					detail = frappe.get_doc("Vehicle Activity Details", doc_name)
+					detail.last_activity_date = csv_date
+					detail.save(ignore_permissions=True)
 			else:
 				# New perfect row! Insert it.
 				frappe.get_doc({
@@ -452,6 +407,9 @@ class VehicleActivities(Document):
 	def _get_value(self, row_dict, field_map, fieldname):
 		if fieldname not in field_map:
 			return ""
+
+		if fieldname == "customer" and row_dict.get("customer id"):
+			return row_dict["customer id"].strip()
 
 		for alias in FIELD_ALIASES.get(fieldname, set()):
 			value = row_dict.get(self._normalize_key(alias))
@@ -586,57 +544,8 @@ def download_errors(name):
 
 
 @frappe.whitelist(methods=["GET"])
-def download_gps_activity_sheet(customer: str):
-	from io import BytesIO
-
-	from openpyxl import load_workbook
-	from openpyxl.styles import Alignment, Font, PatternFill
-	from openpyxl.utils import get_column_letter
-
-	from frappe.desk.utils import provide_binary_file
-	from frappe.utils.xlsxutils import make_xlsx
+def download_sim_activity_sheet(customer: str) -> None:
+	from fleet.api.vehicle_billing_report import download_report
 
 	frappe.has_permission("Vehicle Activity Details", "export", throw=True)
-	customer_doc = frappe.get_doc("Customer", customer)
-	customer_doc.check_permission("read")
-	vehicles = frappe.get_list("Vehicle", filters={"custom_customer": customer}, pluck="name", limit_page_length=0)
-	gps_items = frappe.get_list("Item", filters={"custom_item_type": "GPS Device"}, pluck="name", limit_page_length=0)
-	rows = [["Customer", "Customer Name", "Vehicle", "Item", "Last Activity Date"]]
-	if vehicles and gps_items:
-		items = frappe.get_all(
-			"Vehicle Item",
-			filters={"parent": ["in", vehicles], "status": "Installed"},
-			fields=["parent", "item"], order_by="parent, item",
-		)
-		activities = frappe.get_list(
-			"Vehicle Activity Details",
-			filters={"customer": customer, "vehicle": ["in", vehicles]},
-			fields=["vehicle", "item", "last_activity_date"],
-			order_by="last_activity_date desc", limit_page_length=0,
-		)
-		latest = {}
-		for activity in activities:
-			latest.setdefault((activity.vehicle, activity.item), activity.last_activity_date)
-		gps_items = set(gps_items)
-		for vehicle, item in dict.fromkeys((row.parent, row.item) for row in items if row.item in gps_items):
-			rows.append([customer, customer_doc.customer_name, vehicle, item, latest.get((vehicle, item))])
-	workbook = load_workbook(make_xlsx(rows, "GPS Activity"))
-	sheet = workbook.active
-	sheet.freeze_panes = "D2"
-	sheet.auto_filter.ref = sheet.dimensions
-	sheet.row_dimensions[1].height = 30
-	for column, values in enumerate(zip(*rows), start=1):
-		width = max(len(str(value or "")) for value in values) + 4
-		sheet.column_dimensions[get_column_letter(column)].width = min(max(width, 24), 60)
-	for cell in sheet[1]:
-		cell.font = Font(bold=True, color="FFFFFF")
-		cell.fill = PatternFill("solid", fgColor="24476A")
-		cell.alignment = Alignment(vertical="center", wrap_text=True)
-	for row in sheet.iter_rows(min_row=2):
-		for cell in row:
-			cell.alignment = Alignment(vertical="top", wrap_text=True)
-		row[3].number_format = "@"
-		row[4].number_format = "dd-mm-yyyy"
-	xlsx = BytesIO()
-	workbook.save(xlsx)
-	provide_binary_file("GPS Activity", "xlsx", xlsx.getvalue())
+	download_report(customer=customer)

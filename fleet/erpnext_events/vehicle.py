@@ -189,7 +189,7 @@ def create_vehicle_classification_history(vehicle, customer, rows, effective_dat
 
         classification = "CB" if sim_type.upper() == "IOT" else sim_type
 
-        row_effective_date = effective_date or getattr(row, "date", None) or frappe.utils.nowdate()
+        row_effective_date = effective_date or getattr(row, "date_of_installation", None) or getattr(row, "date", None) or frappe.utils.nowdate()
         filters = {
             "vehicle": vehicle,
             "customer": customer,
@@ -349,10 +349,13 @@ def on_update_vehicle(doc, _method=None):
     if not doc.custom_customer:
         return
 
+    from fleet.api.sim_activity import sync_sim_classification_changes
+
     new_rows = _get_classification_history_rows(doc)
     if new_rows:
         create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
 
+    sync_sim_classification_changes(doc)
     sync_gps_installation_status_logs(doc)
 
     if _is_data_import(doc):

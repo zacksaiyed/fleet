@@ -12,6 +12,7 @@ class FleetBillingSettings(Document):
 		self.validate_cutoff_days()
 		self.validate_suspension_threshold_percent()
 		self.validate_vat_rate()
+		self.validate_item_type_rules()
 
 	def validate_default_advance_months(self):
 		if self.default_advance_months is None:
@@ -55,3 +56,12 @@ class FleetBillingSettings(Document):
 
 		if self.default_vat_rate < 0 or self.default_vat_rate > 100:
 			frappe.throw(_("Default VAT Rate must be between 0 and 100."))
+
+	def validate_item_type_rules(self):
+		seen = set()
+		for row in self.get("item_type_billing_rules", []):
+			if (row.item_type or "").casefold() in seen:
+				frappe.throw(_("Item Type {0} is listed more than once in billing rules.").format(row.item_type))
+			if frappe.db.get_value("Item Group", row.item_type, "is_group"):
+				frappe.throw(_("Billing rules must use a non-group Item Type: {0}.").format(row.item_type))
+			seen.add((row.item_type or "").casefold())

@@ -59,3 +59,8 @@ fleet.patches.backfill_item_model_currency
 fleet.patches.backfill_item_billing_currency
 
 fleet.patches.add_application_administrator_role
+
+fleet.patches.migrate_component_prices_to_brand
+fleet.patches.sync_sim_activity_classifications
+fleet.patches.rename_customers_to_ttz_series
+fleet.patches.seed_item_type_billing_rules

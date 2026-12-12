@@ -22,6 +22,7 @@ frappe.listview_settings["Customer"] = {
 			}
 		});
 
+
 		listview.page.add_inner_button(__("Import Customers"), function () {
 			frappe.new_doc("Data Import", {
 				reference_doctype: "Customer",

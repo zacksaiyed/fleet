@@ -212,14 +212,17 @@
 
 frappe.ui.form.on('Item', {
 
-    custom_model(frm) {
-        if (!frm.doc.custom_model) return;
-        frappe.db.get_value("Item Model", frm.doc.custom_model, ["price", "price_currency"])
-            .then(({ message }) => {
-                if (!message) return;
-                frm.set_value("custom_default_billing_price", message.price);
-                frm.set_value("custom_default_billing_currency", message.price_currency || "ZMW");
-            });
+    async brand(frm) {
+        const brand = frm.doc.brand;
+        if (!brand) {
+            await frm.set_value("custom_default_billing_price", 0);
+            await frm.set_value("custom_default_billing_currency", "");
+            return;
+        }
+        const { message } = await frappe.db.get_value("Brand", brand, ["custom_billing_price", "custom_price_currency"]);
+        if (!message || frm.doc.brand !== brand) return;
+        await frm.set_value("custom_default_billing_price", message.custom_billing_price);
+        await frm.set_value("custom_default_billing_currency", message.custom_price_currency || "ZMW");
     },
 
     refresh(frm) {
