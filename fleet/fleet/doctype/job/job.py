@@ -151,7 +151,7 @@ class Job(Document):
 		item_field = "items" if task_type == "Swap" else "item_installed_removed"
 		code_field = "items" if task_type == "Swap" else "item"
 		rows = self.get(item_field) or []
-		if not rows or any(not row.get(code_field) for row in rows):
+		if (not rows and task_type != "Checkup") or any(not row.get(code_field) for row in rows):
 			frappe.throw(
 				frappe._("Add at least one item and fill every item row before completing the job."),
 				title=frappe._("Missing Items"),
