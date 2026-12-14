@@ -1055,6 +1055,17 @@ def generate_customer_invoice(customer_id, from_date=None, to_date=None, vehicle
         inv.custom_cb_fleet_data_json = json.dumps(list(cb_fleet_json_data.values()))
         inv.custom_installation_data_json = json.dumps(installation_json_data)
 
+    #     inv.insert(ignore_permissions=True)
+    #     created_invoices.append(inv.name)
+    #     if inv.custom_billing_end_date and not inv.custom_partial_invoice:
+    #         c_date = frappe.db.get_value("Customer", inv.customer, "custom_last_billed_upto_date")
+    #         if not c_date or getdate(inv.custom_billing_end_date) > getdate(c_date):
+    #             frappe.db.set_value("Customer", inv.customer, "custom_last_billed_upto_date", inv.custom_billing_end_date)
+
+    # if not created_invoices:
+    #     return {"status": "success", "message": "No invoices generated as all items in this period were waived."}
+    
+    # return {"status": "success", "message": f"Invoices generated successfully: {', '.join(created_invoices)}"}
         inv.insert(ignore_permissions=True)
         created_invoices.append(inv.name)
         if inv.custom_billing_end_date and not inv.custom_partial_invoice:
@@ -1062,10 +1073,27 @@ def generate_customer_invoice(customer_id, from_date=None, to_date=None, vehicle
             if not c_date or getdate(inv.custom_billing_end_date) > getdate(c_date):
                 frappe.db.set_value("Customer", inv.customer, "custom_last_billed_upto_date", inv.custom_billing_end_date)
 
+    if len(created_invoices) > 1:
+        from fleet.fleet.doctype.billing_audit_log.billing_audit_log import log_billing_event
+
+        for inv_name in created_invoices:
+            log_billing_event(
+                reference_doctype="Sales Invoice",
+                reference_name=inv_name,
+                event_type="Transaction Split",
+                new_value={
+                    "customer": customer_id,
+                    "split_group_invoices": created_invoices,
+                    "total_split_count": len(created_invoices),
+                },
+                remarks=f"Auto-split billing run into {len(created_invoices)} invoices ({', '.join(created_invoices)})",
+            )
+
     if not created_invoices:
         return {"status": "success", "message": "No invoices generated as all items in this period were waived."}
     
     return {"status": "success", "message": f"Invoices generated successfully: {', '.join(created_invoices)}"}
+
 
 
 @frappe.whitelist()

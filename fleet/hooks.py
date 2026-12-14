@@ -208,7 +208,27 @@ doc_events = {
             "fleet.erpnext_events.vehicle.handle_manual_installation_on_update"
         ],
     },
-    "Customer": {
+    # "Customer": {
+    #     "autoname": [
+    #         "fleet.custom_py.customer_custom.autoname_customer"
+    #     ],
+    #     "validate": [
+    #         "fleet.override.customer_warehouse.validate",
+    #         "fleet.custom_py.customer_custom.validate_customer",
+    #         "fleet.custom_py.billing_subscription_rate.validate_customer"
+    #     ],
+    #     "after_insert": [
+    #         "fleet.override.customer_warehouse.set_customer_warehouse",
+    #     ],
+    #     "on_update": [
+    #         "fleet.override.customer_warehouse.set_customer_warehouse",
+    #        "fleet.custom_py.customer_custom.update_customer_id_on_change"
+    #     ],
+    #     "on_trash": [
+    #         "fleet.override.customer_warehouse.set_customer_warehouse"
+    #     ]
+    # },
+        "Customer": {
         "autoname": [
             "fleet.custom_py.customer_custom.autoname_customer"
         ],
@@ -222,12 +242,14 @@ doc_events = {
         ],
         "on_update": [
             "fleet.override.customer_warehouse.set_customer_warehouse",
-            "fleet.custom_py.customer_custom.on_update"
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update",
+            "fleet.custom_py.customer_custom.update_customer_id_on_change"
         ],
         "on_trash": [
             "fleet.override.customer_warehouse.set_customer_warehouse"
         ]
     },
+
     "Fleet Billing Settings": {
         "on_update": "fleet.custom_py.billing_subscription_rate.on_setting_update"
     },
@@ -239,15 +261,31 @@ doc_events = {
     "Item Model": {
         "on_update": "fleet.override.item.on_item_model_update"
     },
+    # "Sales Invoice": {
+    #     # "validate": "fleet.api.billing.process_sales_invoice_vehicle_logic",
+    #     "validate": "fleet.api.billing.sync_additional_charges",
+    #     "before_submit": "fleet.api.billing.before_sales_invoice_submit",
+    #     "on_submit": "fleet.api.billing.on_sales_invoice_submit",
+    # },
     "Sales Invoice": {
-        # "validate": "fleet.api.billing.process_sales_invoice_vehicle_logic",
-        "validate": "fleet.api.billing.sync_additional_charges",
-        "before_submit": "fleet.api.billing.before_sales_invoice_submit",
-        "on_submit": "fleet.api.billing.on_sales_invoice_submit",
+    "validate": "fleet.api.billing.sync_additional_charges",
+    "before_submit": "fleet.api.billing.before_sales_invoice_submit",
+    "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
+    "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
+    "on_submit": [
+        "fleet.api.billing.on_sales_invoice_submit",
+        "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit",
+    ],
     },
+
+
    "Sales Order": {
         "on_submit": "fleet.custom_py.desktop_notification.on_sales_order_submit"
-    }
+    },
+    "Payment Entry": {
+	"on_submit": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_payment_entry_submit",
+	},
+
 }
 
 # Scheduled Tasks

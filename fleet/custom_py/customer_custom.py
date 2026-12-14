@@ -378,3 +378,25 @@ def autoname_customer(doc, method=None):
     else:
         # Parent customer ke liye
         doc.name = f"TTZ-{serial_no}"
+
+def update_customer_id_on_change(doc, method=None):
+    if doc.flags.in_insert or doc.flags.in_rename:
+        return
+
+    parts = doc.name.split("-")
+    serial_no = parts[-1]
+
+    if not doc.get("custom_is_group") and doc.get("custom_parent_customer"):
+        parent_name = frappe.db.get_value("Customer", doc.custom_parent_customer, "customer_name")
+        if parent_name:
+            clean_parent_name = re.sub(r'[^A-Za-z0-9]', '', parent_name)
+            expected_name = f"TTZ-{clean_parent_name}-{serial_no}"
+        else:
+            expected_name = f"TTZ-{serial_no}"
+    else:
+        expected_name = f"TTZ-{serial_no}"
+
+    if doc.name != expected_name and not frappe.db.exists("Customer", expected_name):
+        original_customer_name = doc.customer_name
+        frappe.rename_doc("Customer", doc.name, expected_name, force=True, show_alert=False)
+        frappe.db.set_value("Customer", expected_name, "customer_name", original_customer_name, update_modified=False)
