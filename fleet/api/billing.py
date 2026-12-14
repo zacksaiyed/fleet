@@ -14,6 +14,7 @@ import calendar
 import json
 from typing import Any, Dict, List, Optional, Tuple, Union, Set
 from fleet.custom_py.customer_custom import BLACK_COMPANY, WHITE_COMPANY
+from fleet.api.item_type_billing import is_item_charge_enabled, is_type_charge_enabled
 
 @frappe.whitelist()
 def is_vehicle_item_chargeable(vehicle, item_code: str) -> bool:
@@ -118,7 +119,7 @@ def is_vehicle_item_eligible_for_invoice(vehicle, item_code: str, billing_date=N
         if v_last_billed and getdate(v_last_billed) >= getdate(billing_date):
             if is_vehicle_item_billed(vehicle, item_code):
                 item_type = frappe.db.get_value("Item", item_code, "custom_item_type")
-                if item_type != "GPS Device":
+                if not is_type_charge_enabled(item_type, "subscription"):
                     return False
                 vehicle_doc = frappe.get_doc("Vehicle", vehicle) if isinstance(vehicle, str) else vehicle
                 rows = vehicle_doc.get("custom_vehicle_item", [])
@@ -340,18 +341,18 @@ def get_invoice_rate_code_price(invoice: str, item: str, rate_code: str) -> Dict
 
 @frappe.whitelist()
 def check_charge_subscription(customer, vehicle_name, item_code, b_y, b_m, inst_y, inst_m, install_date):
+    if not is_item_charge_enabled(item_code, "subscription"):
+        return False, 0.0
     if isinstance(customer, str):
         customer = frappe.get_doc("Customer", customer)
         
     install_date = getdate(install_date)
     month_start = getdate(f"{b_y}-{b_m:02d}-01")
-    last_act_docs = frappe.db.get_all(
-        "Vehicle Activity Details",
-        filters={"vehicle": vehicle_name, "item": item_code,
-                 "last_activity_date": ["between", [month_start, get_last_day(add_months(month_start, 1))]]},
-        fields=["last_activity_date"], order_by="last_activity_date desc", limit=1,
-    )
-    last_act_date = last_act_docs[0].last_activity_date if last_act_docs else None
+    from fleet.api.sim_activity import get_sim_activity_dates
+
+    v_class = get_vehicle_classification(vehicle_name, month_start)
+    dates = get_sim_activity_dates(vehicle_name, month_start, customer.name, include_future=True)
+    last_act_date = dates["CB" if v_class == "CB" else "Local"]
     charge_subscription, _ = _subscription_activity_decision(customer, install_date, month_start, last_act_date)
             
     rate = 0.0
@@ -422,6 +423,25 @@ def generate_customer_invoice(
         waive_subscription is True or waive_subscription in ["True", "1", 1]
     )
 
+    if from_date and to_date and cint(target_customer.get("custom_ignore_billing_cycle")) and not is_advance:
+        parent_frequency = frappe.db.get_value(
+            "Customer", target_customer.custom_parent_customer, "custom_invoice_frequency_months"
+        ) if target_customer.custom_parent_customer else None
+        frequency = max(1, cint(parent_frequency or target_customer.custom_invoice_frequency_months or 1))
+        cycles = _split_invoice_cycles(from_date, to_date, frequency)
+        if len(cycles) > 1:
+            invoices = []
+            for start, end in cycles:
+                result = generate_customer_invoice(
+                    customer_id=customer_id, from_date=start, to_date=end, vehicles=vehicles,
+                    is_partial=is_partial, company=company, vat_applicable=vat_applicable,
+                )
+                if result.get("status") == "error":
+                    frappe.throw(result.get("message"))
+                invoices.extend(result.get("invoices", []))
+            return {"status": "success", "invoices": invoices,
+                    "message": _("Invoices generated: {0}").format(", ".join(invoices)) if invoices else _("No eligible charges in the selected cycles.")}
+
     customers_to_bill, customer_map, parent_customer_id, customer_modes = _resolve_customer_hierarchy(target_customer)
 
     linked_vehicles, vehicle_docs = _get_linked_vehicles(customer_map, vehicles)
@@ -455,7 +475,16 @@ def generate_customer_invoice(
     )
 
     if not billing_items:
-        return {"status": "error", "message": "No eligible items found for this period."}
+        if not from_date and not to_date and not is_advance:
+            next_period = _next_activity_billing_cycle(
+                linked_vehicles, invoice_end_date, target_customer
+            )
+            if next_period:
+                return generate_customer_invoice(
+                    customer_id=customer_id, from_date=next_period[0], to_date=next_period[1],
+                    vehicles=vehicles, is_partial=is_partial, company=company, vat_applicable=vat_applicable,
+                )
+        return {"status": "info", "message": _("No eligible items found for this period; existing invoices may already cover it.")}
 
     grouped_invoices = _group_billing_items(billing_items, customer_modes)
     company_name, company_currency = _resolve_billing_company(target_customer)
@@ -494,6 +523,44 @@ def generate_customer_invoice(
         "message": f"Invoices generated successfully: {', '.join(created_invoices)}",
         "invoices": created_invoices,
     }
+
+
+def _next_activity_billing_cycle(vehicles, previous_end, customer):
+    vehicle_names = [row.name for row in vehicles]
+    if not vehicle_names:
+        return None
+    activities = frappe.get_all(
+        "Vehicle Activity Details", filters={"vehicle": ["in", vehicle_names],
+                                             "last_activity_date": [">", previous_end]},
+        fields=["last_activity_date"], order_by="last_activity_date asc", limit=1,
+    )
+    if not activities:
+        return None
+    parent_frequency = frappe.db.get_value(
+        "Customer", customer.custom_parent_customer, "custom_invoice_frequency_months"
+    ) if customer.get("custom_parent_customer") else None
+    frequency = max(1, cint(parent_frequency or customer.custom_invoice_frequency_months or 1))
+    start = getdate(add_days(previous_end, 1))
+    return start, _calendar_cycle_end(start, frequency)
+
+
+def _calendar_cycle_end(start, frequency):
+    start = getdate(start)
+    frequency = max(1, cint(frequency))
+    end_month = min(((start.month - 1) // frequency + 1) * frequency, 12)
+    return get_last_day(start.replace(month=end_month, day=1))
+
+
+def _split_invoice_cycles(from_date, to_date, frequency):
+    start, end = getdate(from_date), getdate(to_date)
+    if start > end:
+        frappe.throw(_("From Date must not be after To Date."))
+    cycles = []
+    while start <= end:
+        cycle_end = min(_calendar_cycle_end(start, frequency), end)
+        cycles.append((start, cycle_end))
+        start = getdate(add_days(cycle_end, 1))
+    return cycles
 
 
 def _resolve_customer_hierarchy(target_customer: Any) -> Tuple[List[Any], Dict[str, Any], Optional[str], Dict[str, str]]:
@@ -583,7 +650,7 @@ def _resolve_billing_dates(
     if not frequency_months:
         frequency_months = 1
 
-    last_billed_upto = target_customer.custom_last_billed_upto_date
+    last_billed_upto = None if cint(target_customer.get("custom_ignore_billing_cycle")) else target_customer.custom_last_billed_upto_date
 
     earliest_install_date = None
     earliest_unbilled_vehicle_date = None
@@ -632,12 +699,12 @@ def _resolve_billing_dates(
         else:
             invoice_start_date = current_date
         if cint(target_customer.get("custom_ignore_billing_cycle")):
-            invoice_end_date = add_days(add_months(invoice_start_date, frequency_months), -1)
+            invoice_end_date = _calendar_cycle_end(invoice_start_date, frequency_months)
         else:
             calendar_start = getdate(invoice_start_date).replace(day=1)
             if not last_billed_upto:
                 invoice_start_date = calendar_start
-            invoice_end_date = add_days(add_months(calendar_start, frequency_months), -1)
+            invoice_end_date = _calendar_cycle_end(calendar_start, frequency_months)
         if last_billed_upto and earliest_unbilled_vehicle_date:
             invoice_start_date = min(invoice_start_date, earliest_unbilled_vehicle_date)
             frequency_months = (
@@ -742,21 +809,30 @@ def _collect_month_candidate_items(
     month_end: Any,
     invoice_start_date: Any,
     is_advance: bool,
+    classification: Optional[str] = None,
 ) -> Dict[str, Optional[Any]]:
     """
-    Collects eligible items and their latest activity through the following month.
+    Collects eligible items and their latest recorded SIM activity or removal date.
     """
     month_activities = frappe.db.get_all(
         "Vehicle Activity Details",
         filters={
             "vehicle": vehicle_name,
             "customer": original_customer_id,
-            "last_activity_date": ["between", [month_start, get_last_day(add_months(month_start, 1))]],
+            "last_activity_date": [">=", month_start],
         },
-        fields=["item", "last_activity_date"],
+        fields=["item", "last_activity_date", "item.custom_item_type as item_type"],
         order_by="last_activity_date desc",
     )
 
+    from fleet.api.sim_activity import get_sim_activity_dates
+    classification = classification or get_vehicle_classification(vehicle_name, month_start)
+    selected_class = "CB" if classification == "CB" else "Local"
+    latest_sim_activity = get_sim_activity_dates(
+        vehicle_name, month_start, original_customer_id, include_future=True
+    )[selected_class]
+    if latest_sim_activity and getdate(latest_sim_activity) < getdate(month_start):
+        latest_sim_activity = None
     items_in_month: Dict[str, Optional[Any]] = {}
     for act in month_activities:
         if is_vehicle_item_eligible_for_invoice(vehicle_doc, act.item, month_end):
@@ -792,7 +868,15 @@ def _collect_month_candidate_items(
                 or (inst_date <= month_end and is_vehicle_item_eligible_for_invoice(vehicle_doc, row.item, month_end))
             ):
                 if row.item not in items_in_month:
-                    items_in_month[row.item] = None
+                    items_in_month[row.item] = (
+                        latest_sim_activity
+                        if is_item_charge_enabled(row.item, "subscription") else None
+                    )
+
+    if latest_sim_activity:
+        for code in items_in_month:
+            if is_item_charge_enabled(code, "subscription"):
+                items_in_month[code] = latest_sim_activity
 
     return items_in_month
 
@@ -918,9 +1002,9 @@ def _resolve_installation_rate(
     inv_currency: str,
     usd_to_local: float,
 ) -> float:
-    """Resolve the customer price for the item's model on its installation date."""
-    item_model = frappe.db.get_value("Item", item, "custom_model") if item else None
-    if not item_model:
+    """Resolve the customer price for the item's brand on its installation date."""
+    item_brand = frappe.db.get_value("Item", item, "brand") if item else None
+    if not item_brand:
         return 0.0
 
     rate = 0.0
@@ -930,8 +1014,8 @@ def _resolve_installation_rate(
         if not customer_name:
             continue
         for doctype, filters, rate_field, order_by in (
-            ("Customer Component Price History", {"customer": customer_name, "model": item_model}, "rate", "effective_from desc, changed_on desc"),
-            ("Customer Component Price", {"parent": customer_name, "model": item_model}, "customer_price", "effective_from desc, idx asc"),
+            ("Customer Component Price History", {"customer": customer_name, "brand": item_brand}, "rate", "effective_from desc, changed_on desc"),
+            ("Customer Component Price", {"parent": customer_name, "brand": item_brand}, "customer_price", "effective_from desc, idx asc"),
         ):
             rows = frappe.db.get_all(
                 doctype, filters=filters,
@@ -990,6 +1074,9 @@ def _build_installation_invoice_item(
     """
     Builds the invoice item dictionary for an installation charge.
     """
+    item_type = frappe.get_cached_value("Item", item, "custom_item_type")
+    if (item_type or "").strip().casefold() == "sim":
+        rate = 0.0
     return {
         "custom_billing_month": target_date,
         "custom_custom_biling_month": b_m,
@@ -1044,7 +1131,7 @@ def _build_subscription_invoice_item(
     Builds the invoice item dictionary for a subscription charge or waiver.
     """
     itm_type = frappe.db.get_value("Item", item, "custom_item_type")
-    if itm_type != "GPS Device":
+    if not is_type_charge_enabled(itm_type, "subscription"):
         return None
 
     period_start = max(month_start, install_date, invoice_start_date)
@@ -1238,7 +1325,7 @@ def _collect_all_billing_items(
             inv_currency_mode, inv_currency, inv_vehicle_group = _resolve_currency_and_group(billing_currency, v_class)
 
             items_in_month = _collect_month_candidate_items(
-                vehicle.name, vehicle_doc, original_customer_id, month_start, month_end, invoice_start_date, is_advance
+                vehicle.name, vehicle_doc, original_customer_id, month_start, month_end, invoice_start_date, is_advance, v_class
             )
 
             covered_vehicle_items = set()
@@ -1255,6 +1342,8 @@ def _collect_all_billing_items(
             for item, last_act_date in items_in_month.items():
                 item_type = frappe.db.get_value("Item", item, "custom_item_type")
                 is_sim = (item_type or "").strip().casefold() == "sim"
+                if not (is_type_charge_enabled(item_type, "installation") or is_type_charge_enabled(item_type, "subscription")):
+                    continue
                 if item not in covered_vehicle_items and not (is_vehicle_item_chargeable(vehicle_doc, item) if company else is_vehicle_item_eligible_for_invoice(vehicle_doc, item, month_end)):
                     continue
 
@@ -1280,9 +1369,9 @@ def _collect_all_billing_items(
                         item in covered_vehicle_items and item in advance_installation_items
                     ) or (
                         covered_days(advance_coverage, install_date, install_date) > 0
-                        and frappe.db.get_value("Item", item, "custom_item_type") == "GPS Device"
+                        and is_item_charge_enabled(item, "subscription")
                     )
-                    if not already_charged_installation and (
+                    if is_type_charge_enabled(item_type, "installation") and not already_charged_installation and (
                         installation_is_covered
                         or (
                             (company or not is_vehicle_item_billed(vehicle_doc, item))
@@ -1360,6 +1449,42 @@ def _collect_all_billing_items(
                             "invoice_item": sub_item,
                         })
 
+        represented = {row["invoice_item"]["item_code"] for row in billing_items
+                       if row["invoice_item"].get("custom_vehicle") == vehicle.name}
+        previously_listed = set(frappe.db.sql(
+            """SELECT DISTINCT detail.item_code
+               FROM `tabSales Invoice Item` detail
+               JOIN `tabSales Invoice` invoice ON invoice.name = detail.parent
+               WHERE invoice.docstatus IN (0, 1) AND IFNULL(invoice.is_return, 0) = 0
+                 AND (detail.custom_vehicle = %s OR detail.custom_registration_number = %s)""",
+            (vehicle.name, vehicle.name), pluck=True,
+        ))
+        v_class = get_vehicle_classification(vehicle.name, invoice_end_date)
+        currency_mode, currency, vehicle_group = _resolve_currency_and_group(billing_currency, v_class)
+        for row in vehicle_doc.get("custom_vehicle_item", []):
+            installed = row.get("date_of_installation") or row.get("date")
+            if (row.status != "Installed" or not row.item or row.item in represented or row.item in previously_listed
+                    or (installed and getdate(installed) > getdate(invoice_end_date))):
+                continue
+            invoice_item = {
+                "item_code": row.item, "qty": 1, "rate": 0, "amount": 0,
+                "custom_original_rate": 0, "custom_final_rate": 0,
+                "custom_is_installation": 0, "custom_is_subscription": 0,
+                "custom_vehicle": vehicle.name,
+                "custom_registration_number": vehicle_doc.get("custom_cleaned_licence_plate_number") or vehicle.name,
+                "custom_vehicle_type": v_class, "custom_billing_decision": "Waived",
+                "custom_included": 1, "custom_waived": 1,
+                "custom_waiver_reason": "Installed item; no charge in this billing period",
+                "description": _("Installed item - {0}").format(vehicle.name),
+            }
+            billing_items.append({
+                "v_customer_id": v_customer_id, "v_branch": v_branch, "tpin": tpin,
+                "inv_currency_mode": currency_mode, "inv_currency": currency,
+                "inv_vehicle_group": vehicle_group, "vehicle_classification": v_class,
+                "invoice_item": invoice_item,
+            })
+            represented.add(row.item)
+
     return billing_items
 
 
@@ -1413,6 +1538,14 @@ def _resolve_billing_company(target_customer: Any) -> Tuple[Optional[str], str]:
     if not company_currency:
         company_currency = "ZMW"
     return company_name, company_currency
+
+
+def _prepare_generated_invoice_taxes(inv):
+    """Leave generated drafts tax-free so users can configure invoice taxes."""
+    inv.flags.dont_auto_add_taxes = True
+    inv.taxes_and_charges = None
+    inv.set("taxes", [])
+    inv.calculate_taxes_and_totals()
 
 
 def _consolidate_payment_schedule(inv: Any) -> None:
@@ -1568,7 +1701,7 @@ def _build_fleet_json_structures(inv: Any, invoice_start_date: Any) -> None:
                 if reg_no not in target_fleet_dict:
                     target_fleet_dict[reg_no] = {
                         "device_number": item_code,
-                        "fleet_number": "",
+                        "fleet_number": v_name,
                         "registration_number": reg_no,
                         "vehicle_no": v_name,
                         "date_of_installation": v_inst_date,
@@ -1614,7 +1747,9 @@ def _create_sales_invoice_from_group(
         and (item.get("custom_waiver_reason") or "").startswith("Annual advance coverage - ")
         for item in group["items"]
     )
-    if not has_chargeable and not has_advance_waivers:
+    if not has_chargeable and not has_advance_waivers and not any(
+        item.get("custom_included") for item in group["items"]
+    ):
         return None
 
     inv = frappe.new_doc("Sales Invoice")
@@ -1742,11 +1877,7 @@ def _create_sales_invoice_from_group(
             item.rate = item.custom_final_rate
             item.amount = item.custom_final_rate * item.qty
 
-    # Generated drafts start without taxes; users set them on the Sales Invoice.
-    inv.flags.dont_auto_add_taxes = True
-    inv.taxes_and_charges = None
-    inv.set("taxes", [])
-    inv.calculate_taxes_and_totals()
+    _prepare_generated_invoice_taxes(inv)
 
     for idx, item in enumerate(inv.items, 1):
         item.idx = idx
@@ -1890,7 +2021,7 @@ def is_item_billed_in_other_submitted_invoice(
         return False
 
     vehicle = frappe.get_doc("Vehicle", vehicle_name)
-    if paid_only and frappe.db.get_value("Item", item_code, "custom_item_type") == "GPS Device":
+    if paid_only and is_item_charge_enabled(item_code, "subscription"):
         coverage = [
             row for row in get_annual_advance_coverage(vehicle, paid_only=paid_only)
             if row.name != exclude_invoice_name
@@ -2116,7 +2247,7 @@ def _get_subscription_intervals(vehicle, paid_only: bool = False, include_drafts
         annual_coverage = get_annual_advance_coverage(vehicle, paid_only=True)
     if annual_coverage:
         for row in vehicle.get("custom_vehicle_item", []):
-            if row.item and frappe.db.get_value("Item", row.item, "custom_item_type") == "GPS Device":
+            if row.item and is_item_charge_enabled(row.item, "subscription"):
                 intervals.setdefault(row.item.strip(), []).extend(
                     (getdate(coverage.start_date), getdate(coverage.end_date))
                     for coverage in annual_coverage
@@ -2132,11 +2263,11 @@ def _update_subscription_billed_status(vehicle_name: str):
     intervals = _get_subscription_intervals(vehicle, paid_only=True)
     paid_advance_periods = get_annual_advance_coverage(vehicle, paid_only=True)
     for row in vehicle.get("custom_vehicle_item", []):
-        is_gps = frappe.db.get_value("Item", row.item, "custom_item_type") == "GPS Device"
+        subscription_enabled = is_item_charge_enabled(row.item, "subscription")
         installation_date = row.get("date_of_installation") or row.date
         covered = False
         if (
-            is_gps and target_date and installation_date
+            subscription_enabled and target_date and installation_date
             and getdate(installation_date) <= getdate(target_date)
         ):
             coverage_start = getdate(installation_date)
@@ -2602,8 +2733,8 @@ def process_automatic_billing(billing_date=None, customer=None):
                     continue
                 cycle_start_date = getdate(default_start)
 
-            next_billing_date = add_months(cycle_start_date, freq_months)
-            cycle_end_date = add_days(next_billing_date, -1)
+            cycle_end_date = _calendar_cycle_end(cycle_start_date, freq_months)
+            next_billing_date = add_days(cycle_end_date, 1)
 
             if current_date >= next_billing_date:
                 try:

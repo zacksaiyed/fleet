@@ -12,6 +12,9 @@ GPS_ITEM_TYPE = "GPS Device"
 class Job(Document):
 
 	def before_insert(self):
+		from fleet.custom_py.completion_lock import assert_task_open
+
+		assert_task_open(self.task)
 		if not getattr(self, "creation_date", None):
 			self.creation_date = self.date or (getdate(self.creation) if getattr(self, "creation", None) else frappe.utils.today())
 		if self.task_type in ["Installation", "Accessory", "Swap"]:
@@ -99,7 +102,12 @@ class Job(Document):
 			self.is_chargeable = 1
 
 	def validate(self):
+		from fleet.custom_py.completion_lock import assert_task_open
+
+		assert_task_open(self.task)
 		before = self.get_doc_before_save()
+		if before:
+			assert_task_open(before.task)
 		if before and before.get("status") in ("Completed", "Cancelled"):
 			frappe.throw(
 				f"This job is <b>{before.get('status')}</b> and cannot be modified.",
@@ -136,8 +144,6 @@ class Job(Document):
 				frappe.throw(frappe._("Job must be Pending, In Progress or In Review to complete."))
 			if not (self.completion_comment or "").strip():
 				frappe.throw("Completion comment is mandatory before marking a Job as Completed.")
-			if not any(row.image for row in self.get("job_images") or []):
-				frappe.throw(frappe._("At least one image is required before completing the job."))
 			self._validate_installation_job_requirements()
 
 	def _validate_installation_job_requirements(self):
@@ -279,13 +285,20 @@ class Job(Document):
 		# 5. SIM validation
 		sim_items = items_by_type.get("SIM", [])
 		sim_count = len(sim_items)
-		if gps_items and sim_count == 0:
+		if (gps_items or items_by_type.get("DASHCAM")) and sim_count == 0:
 			frappe.throw(
-				frappe._("Cannot complete {0} job: At least one SIM must remain installed with the GPS Device.").format(task_type),
+				frappe._("Cannot complete {0} job: At least one SIM (Local or IOT) must remain installed with a GPS Device or Dashcam.").format(task_type),
 				title=frappe._("SIM Required"),
 			)
 
-		if sim_count == 2:
+		has_gps_and_dashcam = bool(gps_items and items_by_type.get("DASHCAM"))
+		if has_gps_and_dashcam and sim_count < 2:
+			frappe.throw(
+				frappe._("Cannot complete {0} job: GPS Device and Dashcam together require 2 SIMs.").format(task_type),
+				title=frappe._("SIM Required"),
+			)
+
+		if sim_count == 2 and not has_gps_and_dashcam:
 			types = [s["sim_type"] for s in sim_items]
 			has_iot = "IOT" in types
 			has_local = "LOCAL" in types
@@ -296,7 +309,7 @@ class Job(Document):
 				)
 		elif sim_count > 2:
 			frappe.throw(
-				frappe._("Cannot complete {0} job: Maximum 2 SIMs (1 IOT and 1 Local) are allowed on the vehicle (found {1}).").format(task_type, sim_count),
+				frappe._("Cannot complete {0} job: Maximum 2 SIMs are allowed on the vehicle (found {1}).").format(task_type, sim_count),
 				title=frappe._("Too Many SIMs")
 			)
 
@@ -1361,6 +1374,7 @@ class Job(Document):
 					vi        = vehicle_items[row.item]
 					vi.status = "Installed"
 					vi.date_of_installation   = self.date
+					vi.date_of_removal = None
 					vi.is_chargeable = is_ch
 					vi.chargeable_reason = reason
 					vi.chargeable_reason_description = desc
@@ -1640,43 +1654,23 @@ class Job(Document):
 				if row.installed_or_removed != "Installed":
 					continue
 
-				item_doc = frappe.db.get_value(
-					"Item",
-					row.item,
-					["custom_model", "custom_default_billing_price", "custom_default_billing_currency", "brand", "item_name"],
-					as_dict=True
-				) or {}
-
-				model = item_doc.get("custom_model")
-				if not model and item_doc.get("brand"):
-					model = frappe.db.get_value("Item Model", {"brand": item_doc.get("brand")}, "name")
-				if not model:
-					model = frappe.db.get_value("Item Model", row.item, "name") or frappe.db.get_value("Item Model", item_doc.get("item_name"), "name")
-
-				if not model:
+				brand = frappe.db.get_value("Item", row.item, "brand")
+				if not brand:
 					continue
-
-				item_price = flt(item_doc.get("custom_default_billing_price") or 0)
-				model_price = 0
-				if frappe.db.exists("DocType", "Item Model"):
-					model_details = frappe.db.get_value("Item Model", model, ["price", "price_currency"], as_dict=True) or {}
-					model_price = flt(model_details.get("price") or 0)
-
-				default_price = model_price or item_price
-				customer_price = item_price or model_price
-
-				existing_rows = customer.get("custom_customer_component_price", {"model": model})
-
-				if existing_rows:
+				brand_details = frappe.db.get_value(
+					"Brand", brand, ["custom_billing_price", "custom_price_currency"], as_dict=True
+				) or {}
+				brand_price = flt(brand_details.get("custom_billing_price"))
+				if customer.get("custom_customer_component_price", {"brand": brand}):
 					continue
 				customer.append("custom_customer_component_price", {
-					"model": model,
-					"default_price": default_price,
+					"brand": brand,
+					"default_price": brand_price,
 					"effective_from": self.completed_on_support or nowdate(),
 					"last_vehicle": self.vehicle_number,
 					"last_job": self.name,
-					"customer_price": customer_price,
-					"price_currency": (model_details.get("price_currency") or price_currency) if not item_price and model_price else (item_doc.get("custom_default_billing_currency") or price_currency),
+					"customer_price": brand_price,
+					"price_currency": brand_details.get("custom_price_currency") or price_currency,
 				})
 				updated = True
 

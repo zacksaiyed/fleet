@@ -17,7 +17,9 @@
   "usd1",
   "column_break_hbew",
   "local0",
-  "local1"
+  "local1",
+  "item_type_billing_section",
+  "item_type_billing_rules"
  ],
  "fields": [
   {
@@ -86,6 +88,18 @@
    "fieldname": "local1",
    "fieldtype": "Currency",
    "label": "LOCAL1"
+  },
+  {
+   "fieldname": "item_type_billing_section",
+   "fieldtype": "Section Break",
+   "label": "Item Type Charges"
+  },
+  {
+   "fieldname": "item_type_billing_rules",
+   "fieldtype": "Table",
+   "options": "Item Type Billing Rule",
+   "label": "Item Type Billing Rules",
+   "description": "Enable installation and subscription charges for each item type. Unlisted types are not charged. Subscription eligibility uses SIM activity and customer cutoff settings."
   }
  ],
  "grid_page_length": 50,

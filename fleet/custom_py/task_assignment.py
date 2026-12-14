@@ -204,7 +204,7 @@ def sync_jobs_assigned_technician(task_name, new_employee):
 
     linked_jobs = frappe.get_all(
         "Job",
-        filters={"task": task_name},
+        filters={"task": task_name, "status": ["!=", "Completed"]},
         fields=["name"]
     )
     if not linked_jobs:

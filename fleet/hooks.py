@@ -37,7 +37,7 @@ add_to_apps_screen = [
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/fleet/css/fleet.css"
-# app_include_js = "/assets/fleet/js/fleet.js"
+app_include_js = ["item_copy.bundle.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/fleet/css/fleet.css"
@@ -72,6 +72,7 @@ doctype_js = {
 
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 doctype_list_js = {
+  "Vehicle Activities": "public/js/vehicle_activity_report_list.js",
   "Sales Invoice": "public/js/sales_invoice_list.js",
   "Item":     "public/js/item_list.js",
   "Customer": "public/js/customer_list.js",
@@ -203,7 +204,7 @@ doc_events = {
         ],
     },
     "Task": {
-        "validate": "fleet.fleet.doctype.task.task.validate",
+        "validate": ["fleet.custom_py.completion_lock.validate_task", "fleet.fleet.doctype.task.task.validate"],
         "on_update": [
             "fleet.override.task.sync_vehicle_data",               # Vehicle sync on Complete
             "fleet.custom_py.task_hooks.on_task_update",           # Create Jobs for new rows
@@ -216,6 +217,8 @@ doc_events = {
         "on_update": "fleet.erpnext_events.employee.sync_user_with_employee"
     },
     "Vehicle": {
+        "before_rename": "fleet.erpnext_events.vehicle_rename.before_rename",
+        "after_rename": "fleet.erpnext_events.vehicle_rename.after_rename",
         "validate": [
             "fleet.erpnext_events.vehicle.validate_vehicle",
             "fleet.erpnext_events.vehicle.capture_pre_save_warehouses"
@@ -236,6 +239,7 @@ doc_events = {
         ]
     },
     "Customer": {
+        "autoname": "fleet.custom_py.customer_custom.autoname_customer",
         "validate": [
             "fleet.override.customer_warehouse.validate",
             "fleet.custom_py.customer_custom.validate_customer",
@@ -261,8 +265,8 @@ doc_events = {
         "before_validate": "fleet.override.item.set_item_group_from_type",
         "on_update": "fleet.override.item.on_item_update"
     },
-    "Item Model": {
-        "on_update": "fleet.override.item.on_item_model_update"
+    "Brand": {
+        "on_update": "fleet.override.item.on_brand_update"
     },
     "Payment Ledger Entry": {
         "on_update": "fleet.api.billing.refresh_paid_billing_flags"
@@ -415,6 +419,7 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Notification", "filters": [
         ["name", "in", ["Fleet Invoice Pending Approval PDF", "Fleet Final Invoice PDF"]]
     ]},
@@ -427,7 +432,7 @@ fixtures = [
         ]]
     ]},
     {"dt": "Workflow Action Master", "filters": [
-        ["name", "in", ["Send for Review", "Approve", "Customer Approve", "Reject", "Cancel"]]
+        ["name", "in", ["Send for Review", "Send for Customer Approval", "Approve", "Customer Approve", "Reject", "Cancel"]]
     ]},
     {"dt": "Custom DocPerm", "filters": [
         ["role", "in", ["Fleet Administrator", "Fleet Manager"]]

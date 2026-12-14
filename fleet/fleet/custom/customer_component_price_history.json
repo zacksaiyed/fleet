@@ -228,7 +228,7 @@
    "property": "field_order",
    "property_type": "Data",
    "row_name": null,
-   "value": "[\"customer\", \"model\", \"rate\", \"effective_from\", \"effective_to\", \"column_break_dhis\", \"changed_by\", \"changed_on\", \"change_reason\", \"custom_changed_\"]"
+   "value": "[\"customer\", \"brand\", \"model\", \"rate\", \"price_currency\", \"effective_from\", \"effective_to\", \"column_break_dhis\", \"changed_by\", \"changed_on\", \"change_reason\", \"custom_changed_\"]"
   },
   {
    "_assign": null,
@@ -251,7 +251,7 @@
    "property": "reqd",
    "property_type": "Check",
    "row_name": null,
-   "value": "1"
+   "value": "0"
   },
   {
    "_assign": null,

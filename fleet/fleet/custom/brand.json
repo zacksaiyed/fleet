@@ -63,6 +63,29 @@
    "translatable": 0,
    "unique": 0,
    "width": null
+  },
+  {
+   "fieldname": "custom_price_currency",
+   "fieldtype": "Link",
+   "label": "Billing Price Currency",
+   "options": "Currency",
+   "insert_after": "brand",
+   "default": "ZMW",
+   "doctype": "Custom Field",
+   "dt": "Brand",
+   "module": "Fleet",
+   "name": "Brand-custom_price_currency"
+  },
+  {
+   "fieldname": "custom_billing_price",
+   "fieldtype": "Currency",
+   "label": "Default Billing Price",
+   "options": "custom_price_currency",
+   "insert_after": "custom_price_currency",
+   "doctype": "Custom Field",
+   "dt": "Brand",
+   "module": "Fleet",
+   "name": "Brand-custom_billing_price"
   }
  ],
  "custom_perms": [
@@ -308,7 +331,7 @@
    "property": "field_order",
    "property_type": "Data",
    "row_name": null,
-   "value": "[\"brand\", \"custom_item_type\", \"image\", \"description\", \"defaults\", \"brand_defaults\"]"
+   "value": "[\"brand\", \"custom_item_type\", \"custom_price_currency\", \"custom_billing_price\", \"image\", \"description\", \"defaults\", \"brand_defaults\"]"
   }
  ],
  "sync_on_migrate": 1

@@ -147,10 +147,13 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 			/* PAGE */
 
 			.tsb-page {
+				display: flex;
+				flex-direction: column;
+				box-sizing: border-box;
 				width: 95%;
 				max-width: none;
 				margin: 0 auto;
-				padding: 28px 0 60px;
+				padding: 28px 0 16px;
 
 				font-family:
 					Inter,
@@ -164,6 +167,7 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 			/* HEADER */
 
 			.tsb-header {
+				flex-shrink: 0;
 				display: flex;
 				align-items: center;
 				justify-content: space-between;
@@ -342,10 +346,14 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 			/* BOARD */
 
 			.tsb-board-wrapper {
+				flex: none;
+				height: calc(100dvh - 80px);
+				min-height: 300px;
+				box-sizing: border-box;
 				width: 100%;
 
 				overflow-x: auto;
-				overflow-y: visible;
+				overflow-y: hidden;
 
 				padding: 2px 2px 16px;
 
@@ -367,6 +375,7 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 			}
 
 			.tsb-board {
+				height: 100%;
 				display: flex;
 				flex-direction: row;
 				flex-wrap: nowrap;
@@ -382,6 +391,11 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 			/* TECHNICIAN */
 
 			.tsb-technician {
+				display: flex;
+				flex-direction: column;
+				height: 100%;
+				box-sizing: border-box;
+				overflow: hidden;
 				flex: 0 0 320px;
 
 				width: 320px;
@@ -579,23 +593,30 @@ frappe.pages["task-sequence-board"].on_page_load = function (wrapper) {
 
 			/* TASK ROW */
 
+			.tsb-technician-header, .tsb-tech-tabs { flex-shrink: 0; }
+
 			.tsb-task-row {
+				flex: 1;
 				display: flex;
 				flex-direction: column;
 
 				gap: 10px;
 
-				min-height: 90px;
+				min-height: 0;
 
 				padding: 3px;
 
-				overflow: visible;
+				overflow-y: auto;
+				overflow-x: hidden;
+				overscroll-behavior-y: auto;
+				scrollbar-width: thin;
 			}
 
 
 			/* TASK CARD */
 
 			.tsb-task-card {
+				flex-shrink: 0;
 				position: relative;
 
 				width: 100%;

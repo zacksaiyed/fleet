@@ -8,7 +8,9 @@
   "customer",
   "vehicle",
   "month",
-  "classification_type"
+  "classification_type",
+  "local_last_activity_date",
+  "cb_last_activity_date"
  ],
  "fields": [
   {
@@ -41,6 +43,20 @@
    "label": "Classification Type",
    "options": "\nLocal\nCB",
    "reqd": 1
+  },
+  {
+   "fieldname": "local_last_activity_date",
+   "fieldtype": "Date",
+   "label": "Local Last Activity Date",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb_last_activity_date",
+   "fieldtype": "Date",
+   "label": "CB Last Activity Date",
+   "read_only": 1,
+   "in_list_view": 1
   }
  ],
  "grid_page_length": 50,

@@ -70,3 +70,12 @@ fleet.patches.correct_zambia_company_currency_labels
 fleet.patches.sync_digitax_schema_before_backfill
 
 fleet.patches.allow_completed_job_material_transfer
+
+fleet.patches.add_application_administrator_role
+
+fleet.patches.migrate_component_prices_to_brand
+fleet.patches.sync_sim_activity_classifications
+fleet.patches.rename_customers_to_ttz_series
+fleet.patches.seed_item_type_billing_rules
+
+fleet.patches.add_customer_approval_workflow_action

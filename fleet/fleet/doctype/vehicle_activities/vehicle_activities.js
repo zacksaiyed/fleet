@@ -5,11 +5,10 @@ frappe.ui.form.on("Vehicle Activities", {
 	refresh(frm) {
 		frm.trigger("show_imported_activities");
 		if (frm.doc.customer) {
-			frm.add_custom_button(__("Download GPS Activity Sheet"), () => {
-				const customer = encodeURIComponent(frm.doc.customer);
-				window.open(frappe.urllib.get_full_url(
-					`/api/method/fleet.fleet.doctype.vehicle_activities.vehicle_activities.download_gps_activity_sheet?customer=${customer}`
-				));
+			frm.add_custom_button(__("Download SIM Activity Sheet"), () => {
+				frappe.require("/assets/fleet/js/vehicle_report_download.js", () => {
+					frappe.fleet.download_vehicle_report(frm.doc.customer);
+				});
 			});
 		}
 		// Add Download Errors button to the grid footer if not already added
@@ -31,6 +30,11 @@ frappe.ui.form.on("Vehicle Activities", {
 	customer(frm) {
 		frm.refresh();
 	},
+	is_bulk(frm) {
+		if (frm.doc.is_bulk) {
+			frm.set_value({ customer: null, customer_name: null });
+		}
+	},
 	show_imported_activities(frm) {
 		if (frm.is_new()) return;
 		frappe.call({
@@ -38,7 +42,7 @@ frappe.ui.form.on("Vehicle Activities", {
 			args: {
 				doctype: "Vehicle Activity Details",
 				filters: { vehicle_activity: frm.doc.name },
-				fields: ["name", "vehicle", "item", "last_activity_date"],
+				fields: ["name", "vehicle", "item", "last_activity_date", "classification"],
 				order_by: "vehicle asc, item asc",
 				limit_page_length: 0
 			},
@@ -48,20 +52,16 @@ frappe.ui.form.on("Vehicle Activities", {
 				const body = rows.map(row => `<tr>
 					<td><a href="/app/vehicle-activity-details/${encodeURIComponent(row.name)}">${escape(row.vehicle || "")}</a></td>
 					<td>${escape(row.item || "")}</td>
+					<td>${escape(row.classification || "")}</td>
 					<td>${escape(frappe.datetime.str_to_user(row.last_activity_date))}</td>
 				</tr>`).join("");
 				frm.get_field("imported_activities").$wrapper.html(rows.length
 					? `<div class="table-responsive"><table class="table table-bordered">
-						<thead><tr><th>${__("Vehicle")}</th><th>${__("GPS Item")}</th><th>${__("Last Activity Date")}</th></tr></thead>
+						<thead><tr><th>${__("Vehicle")}</th><th>${__("SIM Item")}</th><th>${__("Classification")}</th><th>${__("Last Activity Date")}</th></tr></thead>
 						<tbody>${body}</tbody></table></div>`
-					: `<p class="text-muted">${__("No GPS activities imported yet.")}</p>`);
+					: `<p class="text-muted">${__("No SIM activities imported yet.")}</p>`);
 			}
 		});
-	},
-	upload_file(frm) {
-		if (frm.doc.upload_file && frm.is_dirty()) {
-			frm.save();
-		}
 	},
 	download_errors(frm) {
 		let errors = frm.doc.vehicle_activity_error_details || [];

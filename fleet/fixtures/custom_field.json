@@ -942,7 +942,7 @@
   "docstatus": 0,
   "doctype": "Custom Field",
   "dt": "Item",
-  "fetch_from": "custom_model.price",
+  "fetch_from": "brand.custom_billing_price",
   "fetch_if_empty": 0,
   "fieldname": "custom_default_billing_price",
   "fieldtype": "Currency",
@@ -1371,5 +1371,28 @@
   "translatable": 0,
   "unique": 0,
   "width": null
+ },
+ {
+  "fieldname": "custom_price_currency",
+  "fieldtype": "Link",
+  "label": "Billing Price Currency",
+  "options": "Currency",
+  "insert_after": "brand",
+  "default": "ZMW",
+  "doctype": "Custom Field",
+  "dt": "Brand",
+  "module": "Fleet",
+  "name": "Brand-custom_price_currency"
+ },
+ {
+  "fieldname": "custom_billing_price",
+  "fieldtype": "Currency",
+  "label": "Default Billing Price",
+  "options": "custom_price_currency",
+  "insert_after": "custom_price_currency",
+  "doctype": "Custom Field",
+  "dt": "Brand",
+  "module": "Fleet",
+  "name": "Brand-custom_billing_price"
  }
 ]
