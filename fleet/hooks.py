@@ -267,16 +267,18 @@ doc_events = {
     #     "before_submit": "fleet.api.billing.before_sales_invoice_submit",
     #     "on_submit": "fleet.api.billing.on_sales_invoice_submit",
     # },
-    "Sales Invoice": {
-    "validate": "fleet.api.billing.sync_additional_charges",
-    "before_submit": "fleet.api.billing.before_sales_invoice_submit",
-    "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
-    "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
-    "on_submit": [
-        "fleet.api.billing.on_sales_invoice_submit",
-        "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit",
-    ],
+       "Sales Invoice": {
+        "autoname": "fleet.api.billing.autoname_sales_invoice",
+        "validate": "fleet.api.billing.sync_additional_charges",
+        "before_submit": "fleet.api.billing.before_sales_invoice_submit",
+        "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
+        "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
+        "on_submit": [
+            "fleet.api.billing.on_sales_invoice_submit",
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit",
+        ],
     },
+
 
 
    "Sales Order": {

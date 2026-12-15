@@ -1,8 +1,54 @@
-import frappe
-# from frappe.utils import getdate, add_months, add_days, get_last_day
-from frappe.utils import getdate, add_months, add_days, get_last_day, today
-import calendar
+import re
 import json
+import calendar
+from datetime import datetime
+import pytz
+import frappe
+from frappe.model.naming import make_autoname
+from frappe.utils import getdate, add_months, add_days, get_last_day, today
+
+
+
+def _clean_slug(text, max_len=25):
+	if not text:
+		return "UNKNOWN"
+	cleaned = re.sub(r"[^A-Za-z0-9]+", "-", str(text)).strip("-").upper()
+	return cleaned[:max_len] or "UNKNOWN"
+
+
+def _get_lusaka_now():
+	tz_name = frappe.db.get_single_value("System Settings", "time_zone") or "Africa/Lusaka"
+	tz = pytz.timezone(tz_name)
+	return datetime.now(tz).replace(tzinfo=None)
+
+
+def autoname_sales_invoice(doc, method=None):
+	now = _get_lusaka_now()
+	date_str = now.strftime("%Y-%m-%d")
+
+	if doc.customer:
+		cust_info = frappe.db.get_value(
+			"Customer",
+			doc.customer,
+			["customer_name", "custom_parent_customer"],
+			as_dict=True,
+		)
+		if cust_info:
+			cust_name = _clean_slug(cust_info.customer_name)
+			if cust_info.custom_parent_customer:
+				parent_raw = frappe.db.get_value(
+					"Customer", cust_info.custom_parent_customer, "customer_name"
+				)
+				parent_name = _clean_slug(parent_raw)
+				prefix = f"ACC-SLIN-{cust_name}-{parent_name}-{date_str}-"
+			else:
+				prefix = f"ACC-SLIN-{cust_name}-{date_str}-"
+		else:
+			prefix = f"ACC-SLIN-SYSTEM-{date_str}-"
+	else:
+		prefix = f"ACC-SLIN-SYSTEM-{date_str}-"
+
+	doc.name = make_autoname(f"{prefix}.#####")
 
 @frappe.whitelist()
 def get_billing_data(docname=None):
