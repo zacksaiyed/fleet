@@ -520,6 +520,22 @@ def generate_customer_invoice(
             return {"status": "success", "message": "No invoices generated as all items in this period were waived."}
         return {"status": "info", "message": "No chargeable invoices generated for this period."}
 
+    if len(created_invoices) > 1:
+        from fleet.fleet.doctype.billing_audit_log.billing_audit_log import log_billing_event
+
+        for invoice_name in created_invoices:
+            log_billing_event(
+                reference_doctype="Sales Invoice",
+                reference_name=invoice_name,
+                event_type="Transaction Split",
+                new_value={
+                    "customer": customer_id,
+                    "split_group_invoices": created_invoices,
+                    "total_split_count": len(created_invoices),
+                },
+                remarks=f"Billing run split into {len(created_invoices)} invoices.",
+            )
+
     return {
         "status": "success",
         "message": f"Invoices generated successfully: {', '.join(created_invoices)}",
@@ -1509,7 +1525,7 @@ def _resolve_billing_company(target_customer: Any) -> Tuple[Optional[str], str]:
     """
     Resolves the billing company name and its default currency.
     """
-    company_name = target_customer.represents_company or frappe.defaults.get_user_default("Company")
+    company_name = target_customer.get("custom_billing_company") or target_customer.represents_company or frappe.defaults.get_user_default("Company")
     if not company_name:
         companies = frappe.get_all("Company", limit=1)
         company_name = companies[0].name if companies else None
@@ -1750,6 +1766,7 @@ def _create_sales_invoice_from_group(
         inv.company = company_name
     inv.customer = group["customer"]
     if customer:
+        inv.custom_enable_notification = customer.get("custom_enable_notification") or 0
         inv.custom_custom_email_1 = customer.get("email") or customer.get("custom_email_1")
         inv.custom_custom_email_2 = customer.get("custom_email_2")
         inv.custom_custom_email_3 = customer.get("custom_email_3")
@@ -2818,6 +2835,35 @@ def clear_installation_rate_codes(doc, method=None):
             item.custom_rate_code = ""
 
 
+def get_default_service_charge_item():
+    item_code = frappe.db.get_value(
+        "Item",
+        {"item_group": "Services", "is_stock_item": 0, "disabled": 0},
+        "name",
+    )
+    if item_code:
+        return item_code
+
+    if not frappe.db.exists("Item Group", "Services"):
+        frappe.get_doc({
+            "doctype": "Item Group",
+            "item_group_name": "Services",
+            "is_group": 0,
+        }).insert(ignore_permissions=True)
+
+    service_item = frappe.get_doc({
+        "doctype": "Item",
+        "item_code": "Additional Service Charge",
+        "item_name": "Additional Service Charge",
+        "item_group": "Services",
+        "stock_uom": "Nos",
+        "is_stock_item": 0,
+        "include_item_in_manufacturing": 0,
+    })
+    service_item.insert(ignore_permissions=True)
+    return service_item.name
+
+
 def sync_additional_charges(doc, method=None):
     charges = doc.get("custom_additional_charges") or []
     previous = doc.get_doc_before_save() if not doc.is_new() else None
@@ -2828,39 +2874,51 @@ def sync_additional_charges(doc, method=None):
 
     doc.items = [d for d in doc.items if not d.get("custom_is_additional_charge")]
 
+    doc.custom_base_lumpsum_amount = doc.custom_lumpsum_amount * flt(doc.conversion_rate or 1)
+
+    if not doc.get("custom_additional_charges"):
+        doc.set_missing_values()
+        doc.calculate_taxes_and_totals()
+        return
+
+    default_service_item = get_default_service_charge_item()
     default_cost_center = frappe.get_cached_value("Company", doc.company, "cost_center")
-    default_income_account = frappe.get_cached_value("Company", doc.company, "default_income_account")
 
     for idx, row in enumerate(doc.get("custom_additional_charges") or [], start=1):
-        if not row.charge_item:
-            frappe.throw(f"Row #{idx}: Additional Charge Item is mandatory.")
+        row.currency = doc.currency
+        lumsum_title = (row.get("lumsum") or row.get("charge_item") or "").strip()
+        row.lumsum = lumsum_title
+        if not lumsum_title:
+            frappe.throw(f"Row #{idx}: Lumsum title is mandatory in Additional Charges.")
         if not (row.description or "").strip():
-            frappe.throw(f"Row #{idx}: Explicit Description is mandatory for {row.charge_item}.")
+            frappe.throw(f"Row #{idx}: Explicit Description is mandatory for {lumsum_title}.")
         if (row.amount or 0) <= 0:
-            frappe.throw(f"Row #{idx}: Amount must be greater than zero for {row.charge_item}.")
+            frappe.throw(f"Row #{idx}: Amount must be greater than zero for {lumsum_title}.")
+
+        row.charge_item = default_service_item
 
         item_details = frappe.db.get_value(
             "Item",
-            row.charge_item,
+            default_service_item,
             ["item_name", "stock_uom"],
             as_dict=True
         ) or {}
 
-        income_account = (
-            row.get("income_account")
-            or frappe.db.get_value("Item Default", {"parent": row.charge_item, "company": doc.company}, "income_account")
-            or default_income_account
-        )
+        income_account = row.get("income_account")
         if not income_account:
-            frappe.throw(
-                f"Row #{idx}: Income GL Account mapping is missing for charge item '{row.charge_item}' under company '{doc.company}'."
-            )
-
-        row.income_account = income_account
+            frappe.throw(_("Row #{0}: Select an Income Account for {1}.").format(idx, lumsum_title))
+        if not frappe.db.exists("Account", {
+            "name": income_account,
+            "company": doc.company,
+            "is_group": 0,
+            "disabled": 0,
+            "root_type": "Income",
+        }):
+            frappe.throw(_("Row #{0}: Select an active Income Account for company {1}.").format(idx, doc.company))
 
         doc.append("items", {
-            "item_code": row.charge_item,
-            "item_name": item_details.get("item_name") or row.charge_item,
+            "item_code": default_service_item,
+            "item_name": lumsum_title,
             "description": row.description.strip(),
             "uom": item_details.get("stock_uom") or "Nos",
             "conversion_factor": 1,
@@ -2872,7 +2930,7 @@ def sync_additional_charges(doc, method=None):
             "custom_is_additional_charge": 1,
             "custom_original_rate": row.amount,
             "custom_final_rate": row.amount,
-            "custom_billing_decision": "Chargeable"
+            "custom_billing_decision": "Chargeable",
         })
 
     doc.set_missing_values()

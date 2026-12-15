@@ -6,19 +6,27 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "lumsum",
   "charge_item",
   "description",
+  "currency",
   "amount",
   "income_account"
  ],
  "fields": [
   {
+   "fieldname": "lumsum",
+   "fieldtype": "Data",
+   "label": "Lumsum",
+   "in_list_view": 1
+  },
+  {
    "fieldname": "charge_item",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Charge Item",
-   "link_filters": "[[\"Item\", \"custom_item_type\", \"=\", \"Additional Charge\"], [\"Item\", \"disabled\", \"=\", 0]]",
-   "options": "Item"
+   "options": "Item",
+   "hidden": 1
   },
   {
    "fieldname": "description",
@@ -30,21 +38,33 @@
    "fieldname": "amount",
    "fieldtype": "Currency",
    "in_list_view": 1,
-   "label": "Amount"
+   "label": "Amount",
+   "options": "currency"
   },
   {
    "fieldname": "income_account",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Income Account",
-   "options": "Account"
+   "options": "Account",
+   "reqd": 1,
+   "read_only": 0
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1,
+   "in_list_view": 0,
+   "hidden": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-26 14:44:33.264684",
+ "modified": "2026-12-14 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Fleet",
  "name": "Additional Charge",

@@ -5,6 +5,7 @@ frappe.ui.form.on('Sales Invoice', {
     // ==============================================================
     refresh: function (frm) {
         setup_additional_charges_query(frm);
+        update_additional_charges_summary(frm, true);
         show_approved_payment_status(frm);
         render_advance_outstanding_summary(frm);
 
@@ -67,6 +68,17 @@ frappe.ui.form.on('Sales Invoice', {
         frm.trigger('render_custom_fleet_table');
         frm.trigger('render_cb_fleet_table');
     },
+
+    // ==========================================
+    // Lumpsum Amount Logic (Set Rate to 0 on remove)
+    // ==========================================
+    currency: function(frm) {
+        update_additional_charges_summary(frm, true);
+    },
+    conversion_rate: function(frm) {
+        update_additional_charges_summary(frm, true);
+    },
+    // naya code end //
 
     // ==============================================================
     // 2. DIRECT SPLITTING FROM ITEMS TABLE
@@ -1795,7 +1807,7 @@ function get_billing_date_range(frm) {
 
 function fetch_and_set_customer_emails(frm) {
     if (frm.doc.customer) {
-        frappe.db.get_value('Customer', frm.doc.customer, ['email', 'custom_email_1', 'custom_email_2', 'custom_email_3'])
+        frappe.db.get_value('Customer', frm.doc.customer, ['email', 'custom_email_1', 'custom_email_2', 'custom_email_3', 'custom_enable_notification'])
             .then(r => {
                 let values = (r && r.message) ? r.message : {};
                 let email_1 = values.email || values.custom_email_1 || ""; 
@@ -1805,11 +1817,13 @@ function fetch_and_set_customer_emails(frm) {
                 frm.set_value("custom_custom_email_1", email_1);
                 frm.set_value("custom_custom_email_2", email_2);
                 frm.set_value("custom_custom_email_3", email_3);
+                frm.set_value("custom_enable_notification", values.custom_enable_notification || 0);
             });
     } else {
         frm.set_value("custom_custom_email_1", "");
         frm.set_value("custom_custom_email_2", "");
         frm.set_value("custom_custom_email_3", "");
+        frm.set_value("custom_enable_notification", 0);
     }
 }
 
@@ -1867,66 +1881,25 @@ function render_advance_outstanding_summary(frm) {
         },
     });
 }
-function setup_additional_charges_query(frm) {
-	frm.set_query('charge_item', 'custom_additional_charges', function() {
-		return {
-			filters: {
-				custom_item_type: 'Additional Charge',
-				disabled: 0
-			}
-		};
-	});
+function update_additional_charges_summary(frm, preserve_legacy = false) {
+    (frm.doc.custom_additional_charges || []).forEach(row => {
+        row.currency = frm.doc.currency;
+    });
+    frm.refresh_field('custom_additional_charges');
+    if (preserve_legacy && !(frm.doc.custom_additional_charges || []).length && !frm.is_new() && flt(frm.doc.custom_lumpsum_amount)) return;
+    const amount = (frm.doc.custom_additional_charges || []).reduce(
+        (total, row) => total + flt(row.amount), 0
+    );
+    frm.doc.custom_lumpsum_amount = amount;
+    frm.doc.custom_base_lumpsum_amount = amount * flt(frm.doc.conversion_rate || 1);
+    frm.refresh_field('custom_lumpsum_amount');
+    frm.refresh_field('custom_base_lumpsum_amount');
 }
-function handle_additional_charge_item_change(frm, cdt, cdn) {
-	const row = locals[cdt][cdn];
-	if (!row.charge_item) {
-		frappe.model.set_value(cdt, cdn, 'income_account', '');
-		return;
-	}
 
-	const selected_item = row.charge_item;
-	const company = frm.doc.company;
-	const previous_account = row.income_account;
-	const previous_amount = row.amount;
-	const invoice_currency = frm.doc.currency;
-	const conversion_rate = flt(frm.doc.conversion_rate);
-	frappe.call({
-		method: 'frappe.client.get',
-		args: {
-			doctype: 'Item',
-			name: selected_item
-		},
-		callback: async function(r) {
-			if (!r.message || row.charge_item !== selected_item || frm.doc.company !== company || row.income_account !== previous_account) return;
-			const item = r.message;
-            const company_info = company ? await frappe.db.get_value('Company', company, 'default_currency') : null;
-            const base_currency = company_info?.message?.default_currency;
-            const source_currency = item.custom_default_billing_currency;
-            if (row.charge_item !== selected_item || frm.doc.company !== company || frm.doc.currency !== invoice_currency || flt(frm.doc.conversion_rate) !== conversion_rate) return;
-            if (row.amount === previous_amount && item.custom_default_billing_price) {
-                let amount = flt(item.custom_default_billing_price);
-                if (source_currency !== invoice_currency) {
-                    if (!base_currency || !source_currency || conversion_rate <= 0 ||
-                        ![base_currency, invoice_currency].includes(source_currency)) {
-                        frappe.msgprint(__('Cannot convert the item price. Check its currency and the invoice exchange rate.'));
-                        return;
-                    }
-                    amount = source_currency === base_currency ? amount / conversion_rate : amount * conversion_rate;
-                }
-                await frappe.model.set_value(cdt, cdn, 'amount', flt(amount, precision('amount', row)));
-            }
-
-			const default_row = (item.item_defaults || []).find(d => d.company === company);
-			if (default_row && default_row.income_account) {
-				frappe.model.set_value(cdt, cdn, 'income_account', default_row.income_account);
-			} else if (company) {
-				const result = await frappe.db.get_value('Company', company, 'default_income_account');
-				if (row.charge_item === selected_item && frm.doc.company === company && row.income_account === previous_account) {
-					frappe.model.set_value(cdt, cdn, 'income_account', result.message?.default_income_account || '');
-				}
-			}
-		}
-	});
+function setup_additional_charges_query(frm) {
+    frm.set_query('income_account', 'custom_additional_charges', function() {
+        return { filters: { company: frm.doc.company, is_group: 0, disabled: 0, root_type: "Income" } };
+    });
 }
 
 function validate_additional_charge_amount(cdt, cdn) {
@@ -1944,15 +1917,15 @@ frappe.ui.form.on('Sales Invoice', {
 });
 
 frappe.ui.form.on('Additional Charge', {
-	charge_item: function(frm, cdt, cdn) {
-		handle_additional_charge_item_change(frm, cdt, cdn);
-	},
+    custom_additional_charges_add(frm) {
+        update_additional_charges_summary(frm);
+    },
+    custom_additional_charges_remove(frm) {
+        update_additional_charges_summary(frm);
+    },
 	amount: function(frm, cdt, cdn) {
 		validate_additional_charge_amount(cdt, cdn);
-		update_lumpsum_amount(frm);
-	},
-	custom_additional_charges_remove: function(frm) {
-		update_lumpsum_amount(frm);
+        update_additional_charges_summary(frm);
 	}
 });
 
