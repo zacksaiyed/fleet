@@ -270,6 +270,7 @@ doc_events = {
         "on_cancel": "fleet.api.billing.refresh_paid_billing_flags"
     },
     "Sales Invoice": {
+        "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
         "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
@@ -347,6 +348,9 @@ override_whitelisted_methods = {
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
+override_doctype_dashboards = {
+    "Sales Invoice": "fleet.custom_py.sales_invoice_dashboard.get_dashboard_data"
+}
 # override_doctype_dashboards = {
 # 	"Task": "fleet.task.get_dashboard_data"
 # }

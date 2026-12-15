@@ -1,6 +1,7 @@
 {
  "actions": [],
  "allow_rename": 1,
+ "autoname": "format:BAL-{YYYY}-{#####}",
  "creation": "2026-12-11 19:25:08.907092",
  "doctype": "DocType",
  "engine": "InnoDB",
