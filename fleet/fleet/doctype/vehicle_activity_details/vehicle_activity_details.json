@@ -91,6 +91,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "autoname": "format:VAD-{YYYY}-{#####}",
- "naming_rule": "Expression"
+ "autoname": "VAD-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)"
 }

@@ -86,6 +86,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "autoname": "format:VCL-{YYYY}-{#####}",
- "naming_rule": "Expression"
+ "autoname": "VCL-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)"
 }

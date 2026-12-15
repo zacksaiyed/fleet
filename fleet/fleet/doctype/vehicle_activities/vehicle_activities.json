@@ -95,6 +95,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "autoname": "format:VA-{YYYY}-{#####}",
- "naming_rule": "Expression"
+ "autoname": "VA-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)"
 }
