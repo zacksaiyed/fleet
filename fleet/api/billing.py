@@ -233,63 +233,20 @@ def get_subscription_rate(customer, vehicle_classification, billing_currency, ta
             field_customer = "custom_local1"
             field_settings = "local1"
 
-    t_date = getdate(target_date)
-    first_day = getdate(f"{t_date.year}-{t_date.month:02d}-01")
-    last_day = add_days(add_months(first_day, 1), -1)
-
-    # --- NAYA LOGIC YAHAN SE SHURU HAI ---
-    # Hum cutoff date 'first_day' set kar rahe hain.
-    # Example: Agar May ki invoice ban rahi hai (first_day = 1st May),
-    # toh jo rate 1st May '00:00:00' se pehle set hua tha wahi uthayega (yani 40).
-    # Jab June ki banegi (first_day = 1st June), toh 1st May wala naya rate (50) uthayega.
-
-    cutoff_date = f"{first_day} 00:00:00"
-    history_field = "custom_changed_on" if frappe.db.has_column("Billing Subscription Rate", "custom_changed_on") else "effective_from"
-
-    rate_records = frappe.db.get_all(
+    billing_date = getdate(target_date)
+    rate_records = frappe.get_all(
         "Billing Subscription Rate",
-        filters=[
-            ["customer", "=", customer.name],
-            [history_field, "<", cutoff_date] # Changed On ke basis par filter
-        ],
+        filters={"customer": customer.name, "effective_from": ["<=", billing_date]},
         fields=["effective_to", field_history],
-        order_by=f"{history_field} desc" # Jo sabse latest change hua hai wo pehle aayega
+        order_by="effective_from desc, creation desc, name desc",
     )
+    for record in rate_records:
+        if record.effective_to and getdate(record.effective_to) < billing_date:
+            continue
+        if record.get(field_history) is not None:
+            return flt(record.get(field_history)), field_settings.upper()
 
-    rate = 0.0
-    found = False
-    for r in rate_records:
-        eff_to = r.effective_to
-        if not eff_to or getdate(eff_to) >= getdate(first_day):
-            rate = float(r[field_history] or 0.0)
-            found = True
-            break
-            
-    if not found:
-        rate = float(getattr(customer, field_customer, None) or 0.0)
-        
-    # --- Parent Customer ke liye bhi same naya logic ---
-    if (not found or rate == 0.0) and customer.custom_parent_customer:
-        parent_doc = frappe.get_doc("Customer", customer.custom_parent_customer)
-        parent_records = frappe.db.get_all(
-            "Billing Subscription Rate",
-            filters=[
-                ["customer", "=", parent_doc.name],
-                [history_field, "<", cutoff_date] # Yahan bhi Changed On lagaya hai
-            ],
-            fields=["effective_to", field_history],
-            order_by=f"{history_field} desc"
-        )
-        parent_found = False
-        for r in parent_records:
-            eff_to = r.effective_to
-            if not eff_to or getdate(eff_to) >= getdate(first_day):
-                rate = float(r[field_history] or 0.0)
-                parent_found = True
-                break
-        if not parent_found:
-            rate = float(getattr(parent_doc, field_customer, None) or 0.0)
-            
+    rate = flt(customer.get(field_customer))
     if rate == 0.0:
         global_val = frappe.db.get_single_value("Fleet Billing Settings", field_settings)
         rate = float(global_val or 0.0)
