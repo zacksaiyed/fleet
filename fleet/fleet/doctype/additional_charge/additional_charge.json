@@ -47,7 +47,7 @@
    "in_list_view": 1,
    "label": "Income Account",
    "options": "Account",
-   "reqd": 1,
+   "reqd": 0,
    "read_only": 0
   },
   {

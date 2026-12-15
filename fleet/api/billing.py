@@ -2905,9 +2905,7 @@ def sync_additional_charges(doc, method=None):
         ) or {}
 
         income_account = row.get("income_account")
-        if not income_account:
-            frappe.throw(_("Row #{0}: Select an Income Account for {1}.").format(idx, lumsum_title))
-        if not frappe.db.exists("Account", {
+        if income_account and not frappe.db.exists("Account", {
             "name": income_account,
             "company": doc.company,
             "is_group": 0,
