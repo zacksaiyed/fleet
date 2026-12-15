@@ -243,8 +243,10 @@ def get_subscription_rate(customer, vehicle_classification, billing_currency, ta
     for record in rate_records:
         if record.effective_to and getdate(record.effective_to) < billing_date:
             continue
-        if record.get(field_history) is not None:
-            return flt(record.get(field_history)), field_settings.upper()
+        history_rate = flt(record.get(field_history))
+        if history_rate:
+            return history_rate, field_settings.upper()
+        break
 
     rate = flt(customer.get(field_customer))
     if rate == 0.0:
