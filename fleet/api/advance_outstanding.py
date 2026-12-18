@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 import json
 
 import frappe
@@ -69,6 +71,7 @@ def update_summary(doc, method=None):
 
 
 @frappe.whitelist(methods=["GET"])
+@handle_api_errors
 def get_summary(invoice: str) -> dict:
     doc = frappe.get_doc("Sales Invoice", invoice)
     doc.check_permission("read")

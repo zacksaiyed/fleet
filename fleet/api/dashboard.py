@@ -1,10 +1,13 @@
 from fleet.custom_py.warehouse_company import global_stock_company
+from fleet.api.error_handling import handle_api_errors
+
 # All server-side methods for the Support Dashboard page.
 
 import frappe
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_dashboard_data():
     """
     Single call that returns everything the dashboard needs:
@@ -102,24 +105,20 @@ def _enrich_inventory(technicians):
 
     warehouses = list(warehouse_to_tech.keys())
 
-    try:
-        rows = frappe.db.sql("""
-            SELECT
-                b.warehouse,
-                i.custom_item_type as item_type,
-                SUM(b.actual_qty) as qty
-            FROM `tabBin` b
-            JOIN `tabItem` i ON i.name = b.item_code
-            WHERE
-                b.warehouse IN %(warehouses)s
-                AND i.custom_item_type IS NOT NULL
-                AND i.custom_item_type != ""
-                AND b.actual_qty > 0
-            GROUP BY b.warehouse, i.custom_item_type
-        """, {"warehouses": warehouses}, as_dict=True)
-    except Exception:
-        frappe.log_error(frappe.get_traceback(), "Dashboard: inventory query failed")
-        rows = []
+    rows = frappe.db.sql("""
+        SELECT
+            b.warehouse,
+            i.custom_item_type as item_type,
+            SUM(b.actual_qty) as qty
+        FROM `tabBin` b
+        JOIN `tabItem` i ON i.name = b.item_code
+        WHERE
+            b.warehouse IN %(warehouses)s
+            AND i.custom_item_type IS NOT NULL
+            AND i.custom_item_type != ""
+            AND b.actual_qty > 0
+        GROUP BY b.warehouse, i.custom_item_type
+    """, {"warehouses": warehouses}, as_dict=True)
 
     # Fetch icon for each unique Item Type from Item Type doctype
     item_type_icons = {}
@@ -195,6 +194,7 @@ def _enrich_unread(technicians, _user_map):
 # Inventory Transfer APIs
 
 @frappe.whitelist()
+@handle_api_errors
 def transfer_to_customer(item_code, from_warehouse, customer):
     """
     Move an item from Technician warehouse → Customer warehouse.
@@ -211,6 +211,7 @@ def transfer_to_customer(item_code, from_warehouse, customer):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def transfer_between_technicians(item_code, from_employee, to_employee):
     """
     Move item from Tech A warehouse → Tech B warehouse.
@@ -232,6 +233,7 @@ def transfer_between_technicians(item_code, from_employee, to_employee):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def return_to_store(item_code, from_warehouse, store_warehouse=None):
     """
     Move item from Technician/Customer warehouse → Store.
@@ -298,6 +300,7 @@ def _get_or_create_customer_warehouse(customer):
 # Vehicle Installation History
 
 @frappe.whitelist()
+@handle_api_errors
 def record_installation(vehicle, item_code, item_type, installed_by, task, job):
     """
     Add an installation record to the Vehicle's item history table.
@@ -324,6 +327,7 @@ def record_installation(vehicle, item_code, item_type, installed_by, task, job):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def record_removal(vehicle, item_code):
     """
     Mark an item as Removed in the Vehicle's installation history.

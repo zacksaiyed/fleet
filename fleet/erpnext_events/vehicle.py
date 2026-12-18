@@ -346,31 +346,6 @@ def sync_customer_last_billed_upto_date(doc):
             frappe.db.set_value("Customer", doc.custom_customer, "custom_last_billed_upto_date", init_date)
 
 
-def on_update_vehicle(doc, _method=None):
-    if not doc.custom_customer:
-        return
-
-    from fleet.api.sim_activity import sync_sim_classification_changes
-
-    new_rows = _get_classification_history_rows(doc)
-    if new_rows:
-        create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
-
-    sync_sim_classification_changes(doc)
-    sync_gps_installation_status_logs(doc)
-
-    if _is_data_import(doc):
-        customer_warehouse = frappe.db.get_value(
-            "Warehouse",
-            {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
-            "name",
-        )
-        if customer_warehouse:
-            _move_imported_installed_items_to_customer_warehouse(
-                doc,
-                customer_warehouse,
-                only_newly_installed=True,
-            )
 
 
 def _is_data_import(doc=None):
@@ -511,11 +486,18 @@ def _create_vehicle_import_stock_entry(items, store_warehouse, customer_warehous
 
 
 def on_update_vehicle(doc, _method=None):
-    frappe.log_error(
-        message=f"on_update_vehicle called for {doc.name}. is_import: {_is_data_import(doc)}, customer: {doc.custom_customer}",
-        title="Vehicle Import Debug - Start"
-    )
-    if not _is_data_import(doc) or not doc.custom_customer:
+    if not doc.custom_customer:
+        return
+
+    from fleet.api.sim_activity import sync_sim_classification_changes
+
+    new_rows = _get_classification_history_rows(doc)
+    if new_rows:
+        create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
+    sync_sim_classification_changes(doc)
+    sync_gps_installation_status_logs(doc)
+
+    if not _is_data_import(doc):
         return
 
     customer_warehouse = frappe.db.get_value(
@@ -523,23 +505,13 @@ def on_update_vehicle(doc, _method=None):
         {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
-    frappe.log_error(
-        message=f"customer_warehouse: {customer_warehouse}",
-        title="Vehicle Import Debug - Wh"
-    )
     if not customer_warehouse:
         return
 
     _move_imported_installed_items_to_customer_warehouse(
-        doc,
-        customer_warehouse,
-        only_newly_installed=True,
+        doc, customer_warehouse, only_newly_installed=True,
     )
-
-    _move_imported_removed_items_to_store_warehouse(
-        doc,
-        customer_warehouse,
-    )
+    _move_imported_removed_items_to_store_warehouse(doc, customer_warehouse)
 
 
 

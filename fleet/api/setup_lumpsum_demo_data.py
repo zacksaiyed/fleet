@@ -1,7 +1,10 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe.utils import flt, nowdate
 
 @frappe.whitelist()
+@handle_api_errors
 def setup_lumpsum_demo_data():
     """
     Setup script for testing Lumpsum Amount logic:
@@ -90,11 +93,6 @@ def setup_lumpsum_demo_data():
             "grand_total": si.grand_total
         }
 
-    except Exception as e:
+    except Exception:
         frappe.db.rollback()
-        frappe.log_error("Setup Lumpsum Demo Data Failed", str(e))
-        return {
-            "status": "error",
-            "message": str(e),
-            "traceback": frappe.get_traceback()
-        }
+        raise

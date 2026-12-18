@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe import _
 from collections import defaultdict
@@ -46,6 +48,7 @@ def _assert_job_access(job, user):
 # send / receive
 
 @frappe.whitelist()
+@handle_api_errors
 def publish_job_chat(job=None, message=None, sender_name=None, role=None):
 	"""
 	Send a chat message for a job.
@@ -93,8 +96,10 @@ def publish_job_chat(job=None, message=None, sender_name=None, role=None):
 		"is_read":      0,
 	})
 	frappe.flags.skip_chat_after_insert = True
-	msg.insert(ignore_permissions=True)
-	frappe.flags.skip_chat_after_insert = False
+	try:
+		msg.insert(ignore_permissions=True)
+	finally:
+		frappe.flags.skip_chat_after_insert = False
 
 	# Increment unread count for the other party
 	unread_field = "unread_count_support" if role == "Technician" else "unread_count_tech"
@@ -129,34 +134,31 @@ def publish_job_chat(job=None, message=None, sender_name=None, role=None):
 		frappe.publish_realtime(event="job_message", message=payload, user=tech_user, after_commit=True)
 
 		# Push notification to technician when support sends a message
-		try:
-			from fleet.firebase import send_push
-			job_row = frappe.db.get_value("Job", job, ["task", "title"], as_dict=True) or {}
-			task_name = job_row.get("task") or ""
-			job_title = job_row.get("title") or ""
-			task_desc = task_status = ""
-			if task_name:
-				t = frappe.db.get_value("Task", task_name, ["subject", "status"], as_dict=True)
-				if t:
-					task_desc   = t.subject or ""
-					task_status = t.status or ""
-			send_push(
-				user=tech_user,
-				title=f"New message from {sender_name}",
-				body=message[:100] if message else "",
-				data={
-					"doctype":          "Job",
-					"name":             job,
-					"task":             task_name,
-					"type":             "chat_message",
-					"job_name":         job,
-					"job_title":        job_title,
-					"task_description": task_desc,
-					"task_status":      task_status,
-				},
-			)
-		except Exception:
-			frappe.log_error(frappe.get_traceback(), "FCM: chat message notification failed")
+		from fleet.firebase import send_push
+		job_row = frappe.db.get_value("Job", job, ["task", "title"], as_dict=True) or {}
+		task_name = job_row.get("task") or ""
+		job_title = job_row.get("title") or ""
+		task_desc = task_status = ""
+		if task_name:
+			t = frappe.db.get_value("Task", task_name, ["subject", "status"], as_dict=True)
+			if t:
+				task_desc   = t.subject or ""
+				task_status = t.status or ""
+		send_push(
+			user=tech_user,
+			title=f"New message from {sender_name}",
+			body=message[:100] if message else "",
+			data={
+				"doctype":          "Job",
+				"name":             job,
+				"task":             task_name,
+				"type":             "chat_message",
+				"job_name":         job,
+				"job_title":        job_title,
+				"task_description": task_desc,
+				"task_status":      task_status,
+			},
+		)
 
 	return {
 		"status":      "success",
@@ -177,6 +179,7 @@ def publish_job_chat(job=None, message=None, sender_name=None, role=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_job_chat_messages(job=None, limit=100):
 	"""
 	Fetch all messages for a job.
@@ -219,6 +222,7 @@ def get_job_chat_messages(job=None, limit=100):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def mark_messages_read(job=None, reader_role=None):
 	"""
 	Mark all unread messages from the other party as read.
@@ -269,6 +273,7 @@ def mark_messages_read(job=None, reader_role=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_tech_unread_total(tech_user):
 	"""Return total unread_count_support across all jobs for a technician (by User email)."""
 	employee = _employee_from_user(tech_user)
@@ -285,6 +290,7 @@ def get_tech_unread_total(tech_user):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_all_technicians_summary():
 	"""Support dashboard — one card per technician with live stats."""
 	tech_users = frappe.get_all(
@@ -295,9 +301,17 @@ def get_all_technicians_summary():
 	if not tech_users:
 		return []
 
+	allowed_users = frappe.get_all(
+		"Employee",
+		filters={"user_id": ["in", tech_users], "custom_is_warehouse": 0},
+		pluck="user_id",
+	)
+	if not allowed_users:
+		return []
+
 	technicians = frappe.get_all(
 		"User",
-		filters={"name": ["in", tech_users], "enabled": 1},
+		filters={"name": ["in", allowed_users], "enabled": 1},
 		fields=["name", "full_name", "user_image"],
 	)
 
@@ -367,6 +381,7 @@ def get_all_technicians_summary():
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_technician_jobs(technician, show_completed=0):
 	"""All jobs for a technician (by User email), grouped by task with position info."""
 	employee = _employee_from_user(technician)
@@ -445,6 +460,7 @@ def get_technician_jobs(technician, show_completed=0):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_unread_count(task_name, user=None):
 	"""Return unread message counts per job for a task."""
 	if not user:
@@ -466,6 +482,7 @@ def get_unread_count(task_name, user=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_technician_unread_summary():
 	"""
 	Mobile calls this on app open to restore unread badges.

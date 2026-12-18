@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe.utils import getdate, flt, now_datetime
 
@@ -9,6 +11,7 @@ def clear_customer_cache(customer_name):
         frappe.local.cache.clear()
 
 @frappe.whitelist()
+@handle_api_errors
 def setup_all_dummy_data_and_invoices():
     """
     Complete setup script to:
@@ -537,11 +540,6 @@ def setup_all_dummy_data_and_invoices():
             "res_both": res_both
         }
 
-    except Exception as e:
+    except Exception:
         frappe.db.rollback()
-        frappe.log_error("Setup Dummy Data & Invoices Failed", str(e))
-        return {
-            "status": "error",
-            "message": str(e),
-            "traceback": frappe.get_traceback()
-        }
+        raise

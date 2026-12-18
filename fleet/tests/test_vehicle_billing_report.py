@@ -66,7 +66,7 @@ class TestVehicleBillingReport(FrappeTestCase):
         with self.assertRaises(frappe.PermissionError):
             get_report("2026-01-01", "2026-01-31")
 
-    def test_export_contains_sim_last_activity_without_third_sheet(self):
+    def test_export_leaves_sim_activity_date_blank_with_existing_history(self):
         for day in ("2025-12-01", "2026-01-20"):
             frappe.get_doc({"doctype": "Vehicle Activity Details", "customer": self.customer,
                             "vehicle": self.vehicle, "item": self.key + "-SIM", "last_activity_date": day}).db_insert()
@@ -81,7 +81,7 @@ class TestVehicleBillingReport(FrappeTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][3], self.key + "-SIM")
         self.assertEqual(rows[0][4], "Local")
-        self.assertEqual(str(rows[0][6])[:10], "2026-01-20")
+        self.assertIsNone(rows[0][6])
 
     def test_all_dates_include_historical_and_current_invoices(self):
         first = self.invoice("-FIRST", 1, 0)

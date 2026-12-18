@@ -250,7 +250,8 @@ doc_events = {
         ],
         "on_update": [
             "fleet.override.customer_warehouse.set_customer_warehouse",
-            "fleet.custom_py.customer_custom.on_update"
+            "fleet.custom_py.customer_custom.on_update",
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update"
         ],
         "on_trash": [
             "fleet.override.customer_warehouse.set_customer_warehouse"
@@ -272,7 +273,10 @@ doc_events = {
         "on_update": "fleet.api.billing.refresh_paid_billing_flags"
     },
     "Payment Entry": {
-        "on_submit": "fleet.api.billing.refresh_paid_billing_flags",
+        "on_submit": [
+            "fleet.api.billing.refresh_paid_billing_flags",
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_payment_entry_submit"
+        ],
         "on_cancel": "fleet.api.billing.refresh_paid_billing_flags",
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags"
     },
@@ -281,6 +285,9 @@ doc_events = {
         "on_cancel": "fleet.api.billing.refresh_paid_billing_flags"
     },
     "Sales Invoice": {
+        "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
+        "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
+        "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
         "validate": [
             "fleet.api.billing.sync_additional_charges",
@@ -293,7 +300,10 @@ doc_events = {
             "fleet.custom_py.zra_sales_guard.prepare_sales_submit",
             "fleet.api.billing.before_sales_invoice_submit"
         ],
-        "on_submit": "fleet.api.billing.on_sales_invoice_submit",
+        "on_submit": [
+            "fleet.api.billing.on_sales_invoice_submit",
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit"
+        ],
         "on_cancel": "fleet.api.billing.on_sales_invoice_cancel"
     }
 }
@@ -356,6 +366,9 @@ override_whitelisted_methods = {
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
+override_doctype_dashboards = {
+    "Sales Invoice": "fleet.custom_py.sales_invoice_dashboard.get_dashboard_data"
+}
 # override_doctype_dashboards = {
 # 	"Task": "fleet.task.get_dashboard_data"
 # }

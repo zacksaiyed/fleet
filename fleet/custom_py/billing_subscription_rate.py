@@ -1,7 +1,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import flt, today, add_months,now_datetime
+from frappe.utils import flt, today, now_datetime
 
 def validate_customer(doc, method=None):
     fields_to_check = ["custom_usd_0", "custom_usd_1", "custom_local0", "custom_local1"]
@@ -13,9 +13,6 @@ def validate_customer(doc, method=None):
         first_row = component_prices[0]
         eff_from = first_row.effective_from or eff_from
         eff_to = first_row.effective_to
-
-    if not eff_to:
-        eff_to = add_months(eff_from, 12)
 
     if not doc.get_doc_before_save():
         has_data = any(flt(doc.get(f)) != 0 for f in fields_to_check)
@@ -87,7 +84,7 @@ def on_setting_update(doc, method=None):
 
     if needs_log:
         eff_from = today()
-        eff_to = add_months(eff_from, 12)
+        eff_to = None
         
         create_history_log(
             customer=None,         
