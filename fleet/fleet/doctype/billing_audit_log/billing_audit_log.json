@@ -47,7 +47,7 @@
   },
   {
    "fieldname": "performed_by",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "label": "Performed By",
    "options": "User"
   },
@@ -79,8 +79,8 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-12 16:14:24.673660",
- "modified_by": "Administrator",
+ "modified": "2026-12-18 20:38:58.466365",
+ "modified_by": "patelh1@gmail.com",
  "module": "Fleet",
  "name": "Billing Audit Log",
  "owner": "Administrator",

@@ -1,8 +1,7 @@
-
 import json
 import frappe
 from frappe.model.document import Document
-from frappe.utils import flt, now_datetime
+from frappe.utils import flt, get_fullname, now_datetime
 
 
 WHITE_COMPANY = "Track and Trace Zambia Limited"
@@ -27,6 +26,9 @@ def log_billing_event(
 	if isinstance(new_value, (dict, list)):
 		new_value = json.dumps(new_value, default=str, indent=2)
 
+	user_id = performed_by or frappe.session.user
+	user_full_name = frappe.db.get_value("User", user_id, "full_name") or user_id
+
 	doc = frappe.get_doc(
 		{
 			"doctype": "Billing Audit Log",
@@ -35,12 +37,13 @@ def log_billing_event(
 			"event_type": event_type,
 			"old_value": old_value,
 			"new_value": new_value,
-			"performed_by": performed_by or frappe.session.user,
+			"performed_by": user_full_name,
 			"performed_on": now_datetime(),
 			"remarks": remarks,
 		}
 	)
 	doc.insert(ignore_permissions=True)
+
 
 
 def on_sales_invoice_after_insert(doc, method=None):
