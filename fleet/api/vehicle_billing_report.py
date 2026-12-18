@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 """Bulk vehicle inventory and submitted subscription invoice export."""
 
 from io import BytesIO
@@ -15,6 +17,7 @@ BILLING_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "Subscription Item
 
 
 @frappe.whitelist(methods=["POST"])
+@handle_api_errors
 def get_report(from_date: str | None = None, to_date: str | None = None, customer: str | None = None) -> dict:
     vehicles, billing, activities = _collect_rows(from_date, to_date, customer)
     return {
@@ -26,6 +29,7 @@ def get_report(from_date: str | None = None, to_date: str | None = None, custome
 
 
 @frappe.whitelist(methods=["GET"])
+@handle_api_errors
 def download_report(from_date: str | None = None, to_date: str | None = None, customer: str | None = None) -> None:
     from openpyxl import Workbook
 

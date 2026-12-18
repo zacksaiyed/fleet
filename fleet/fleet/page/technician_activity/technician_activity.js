@@ -31,7 +31,8 @@ frappe.pages['Technician Activity'].on_page_load = function (wrapper) {
 			return frappe.db.get_list('Employee', {
 				filters: {
 					status: 'Active',
-					designation: 'Technician'
+					designation: 'Technician',
+					custom_is_warehouse: 0
 				},
 				fields: ['name', 'employee_name'],
 				order_by: 'employee_name asc',
@@ -72,7 +73,8 @@ frappe.pages['Technician Activity'].on_page_load = function (wrapper) {
 		// --- NEW CODE ADDED HERE: Filter Setup ---
 		let emp_filters = {
 			status: 'Active',
-			designation: 'Technician'
+			designation: 'Technician',
+			custom_is_warehouse: 0
 		};
 
 		// Fetch selected values from the new MultiSelect field

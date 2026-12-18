@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe.utils import getdate, add_months, add_days, nowdate
 
@@ -73,6 +75,7 @@ def compute_vehicle_monthly_classification(vehicle_name, date):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def generate_vehicle_classification_logs(target_date=None):
     """
     Scheduled job (monthly/cron) to calculate and store Vehicle Classification Log

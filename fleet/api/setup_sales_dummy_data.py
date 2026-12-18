@@ -1,8 +1,11 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe.utils import getdate, flt, now_datetime
 import json
 
 @frappe.whitelist()
+@handle_api_errors
 def setup_sales_invoice_dummy_data():
     """
     Creates complete dummy test data for Fleet Billing Sales Invoices covering all base conditions:
@@ -359,10 +362,6 @@ def setup_sales_invoice_dummy_data():
             "currency": inv.currency
         }
 
-    except Exception as e:
+    except Exception:
         frappe.db.rollback()
-        frappe.log_error("Setup Sales Invoice Dummy Data Failed", str(e))
-        return {
-            "status": "error",
-            "message": str(e)
-        }
+        raise

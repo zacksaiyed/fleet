@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 import json
 
 import frappe
@@ -6,6 +8,7 @@ from frappe.utils import getdate
 
 
 @frappe.whitelist(methods=["POST"])
+@handle_api_errors
 def create_advance_invoice(
     customer: str,
     from_date: str,
@@ -44,6 +47,7 @@ def create_advance_invoice(
 
 
 @frappe.whitelist()
+@handle_api_errors
 @frappe.validate_and_sanitize_search_inputs
 def get_eligible_advance_vehicles(doctype, txt, searchfield, start, page_len, filters):
     customer = filters.get("customer")

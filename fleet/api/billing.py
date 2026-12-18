@@ -1,3 +1,5 @@
+from fleet.api.error_handling import handle_api_errors
+
 from fleet.api.advance_coverage import (
     advance_waiver_reason,
     covered_days,
@@ -17,6 +19,7 @@ from fleet.custom_py.customer_custom import BLACK_COMPANY, WHITE_COMPANY
 from fleet.api.item_type_billing import is_item_charge_enabled, is_type_charge_enabled
 
 @frappe.whitelist()
+@handle_api_errors
 def is_vehicle_item_chargeable(vehicle, item_code: str) -> bool:
     """
     Check whether a specific item on a vehicle is marked as chargeable (`is_chargeable` == 1).
@@ -58,6 +61,7 @@ def is_vehicle_item_chargeable(vehicle, item_code: str) -> bool:
 
 
 @frappe.whitelist()
+@handle_api_errors
 def is_vehicle_item_billed(vehicle, item_code: str) -> bool:
     """
     Check whether a specific item on a vehicle is marked as billed (`billed` == 1).
@@ -98,6 +102,7 @@ def is_vehicle_item_billed(vehicle, item_code: str) -> bool:
 
 
 @frappe.whitelist()
+@handle_api_errors
 def is_vehicle_item_eligible_for_invoice(vehicle, item_code: str, billing_date=None) -> bool:
     """
     Determines if a vehicle item should be added to an invoice:
@@ -160,6 +165,7 @@ def get_chargeable_vehicle_items(vehicle) -> set:
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_billing_data(docname=None):
     if not docname:
         return []
@@ -172,10 +178,12 @@ def get_billing_data(docname=None):
     return []
 
 @frappe.whitelist()
+@handle_api_errors
 def get_all_vehicles():
     return frappe.get_all("Vehicle", fields=["license_plate"])
 
 @frappe.whitelist()
+@handle_api_errors
 def get_vehicle_classification(vehicle_name, date):
     t_date = getdate(date)
     month_start = getdate(f"{t_date.year}-{t_date.month:02d}-01")
@@ -195,6 +203,7 @@ def get_vehicle_classification(vehicle_name, date):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_customer_billing_currency(customer):
     billing_currency = customer.custom_billing_currency
     if not billing_currency and customer.custom_parent_customer:
@@ -203,6 +212,7 @@ def get_customer_billing_currency(customer):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_subscription_rate(customer, vehicle_classification, billing_currency, target_date):
     # Map rates according to specification:
     if billing_currency == "USD":
@@ -265,6 +275,7 @@ def get_subscription_rate(customer, vehicle_classification, billing_currency, ta
 
 
 @frappe.whitelist(methods=["POST"])
+@handle_api_errors
 def get_invoice_rate_code_price(invoice: str, item: str, rate_code: str) -> Dict[str, float]:
     if rate_code not in ("USD0", "USD1", "LOCAL0", "LOCAL1"):
         frappe.throw(_("Select a valid rate code."))
@@ -299,6 +310,7 @@ def get_invoice_rate_code_price(invoice: str, item: str, rate_code: str) -> Dict
 
 
 @frappe.whitelist()
+@handle_api_errors
 def check_charge_subscription(customer, vehicle_name, item_code, b_y, b_m, inst_y, inst_m, install_date):
     if not is_item_charge_enabled(item_code, "subscription"):
         return False, 0.0
@@ -349,6 +361,7 @@ def _subscription_activity_decision(customer, install_date, month_start, last_ac
 
 
 @frappe.whitelist()
+@handle_api_errors
 def generate_customer_invoice(
     customer_id: str,
     from_date: Optional[Union[str, Any]] = None,
@@ -1866,24 +1879,21 @@ def get_sales_invoice_vehicles(doc):
     for jf in ["custom_fleet_data_json", "custom_cb_fleet_data_json", "custom_installation_data_json"]:
         raw = doc.get(jf)
         if raw:
-            try:
-                rows = json.loads(raw) if isinstance(raw, str) else raw
-                for r in rows:
-                    v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
-                    if v and frappe.db.exists("Vehicle", v):
-                        vehicles.add(v)
-                    else:
-                        reg = r.get("registration_number") or r.get("license_plate")
-                        if reg:
-                            v_name = (
-                                frappe.db.get_value("Vehicle", reg, "name")
-                                or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
-                                or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
-                            )
-                            if v_name:
-                                vehicles.add(v_name)
-            except Exception:
-                pass
+            rows = json.loads(raw) if isinstance(raw, str) else raw
+            for r in rows:
+                v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
+                if v and frappe.db.exists("Vehicle", v):
+                    vehicles.add(v)
+                else:
+                    reg = r.get("registration_number") or r.get("license_plate")
+                    if reg:
+                        v_name = (
+                            frappe.db.get_value("Vehicle", reg, "name")
+                            or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
+                            or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
+                        )
+                        if v_name:
+                            vehicles.add(v_name)
     for row in doc.get("custom_advance_vehicle_details", []):
         if row.vehicle and frappe.db.exists("Vehicle", row.vehicle):
             vehicles.add(row.vehicle)
@@ -2084,29 +2094,26 @@ def update_vehicle_billed_status_on_submit(doc, vehicles=None, default_billing_d
     for jf in ["custom_installation_data_json"]:
         raw = doc.get(jf)
         if raw:
-            try:
-                rows = json.loads(raw) if isinstance(raw, str) else raw
-                for r in rows:
-                    v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
-                    if not v or not frappe.db.exists("Vehicle", v):
-                        reg = r.get("registration_number") or r.get("license_plate")
-                        if reg:
-                            v = (
-                                frappe.db.get_value("Vehicle", reg, "name")
-                                or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
-                                or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
-                            )
-                    if not v and len(vehicles) == 1:
-                        v = vehicles[0]
+            rows = json.loads(raw) if isinstance(raw, str) else raw
+            for r in rows:
+                v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
+                if not v or not frappe.db.exists("Vehicle", v):
+                    reg = r.get("registration_number") or r.get("license_plate")
+                    if reg:
+                        v = (
+                            frappe.db.get_value("Vehicle", reg, "name")
+                            or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
+                            or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
+                        )
+                if not v and len(vehicles) == 1:
+                    v = vehicles[0]
 
-                    if not v:
-                        continue
+                if not v:
+                    continue
 
-                    code = (r.get("item_code") or r.get("item") or "").strip()
-                    if code:
-                        vehicle_items_map.setdefault(v, set()).add(code)
-            except Exception:
-                pass
+                code = (r.get("item_code") or r.get("item") or "").strip()
+                if code:
+                    vehicle_items_map.setdefault(v, set()).add(code)
 
     all_vehicles = set(vehicles) | set(vehicle_dates_map.keys()) | set(vehicle_items_map.keys())
 
@@ -2263,29 +2270,26 @@ def revert_vehicle_billed_status_on_cancel(doc, vehicles=None):
     for jf in ["custom_fleet_data_json", "custom_cb_fleet_data_json", "custom_installation_data_json"]:
         raw = doc.get(jf)
         if raw:
-            try:
-                rows = json.loads(raw) if isinstance(raw, str) else raw
-                for r in rows:
-                    v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
-                    if not v or not frappe.db.exists("Vehicle", v):
-                        reg = r.get("registration_number") or r.get("license_plate")
-                        if reg:
-                            v = (
-                                frappe.db.get_value("Vehicle", reg, "name")
-                                or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
-                                or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
-                            )
-                    if not v and len(vehicles) == 1:
-                        v = vehicles[0]
+            rows = json.loads(raw) if isinstance(raw, str) else raw
+            for r in rows:
+                v = r.get("vehicle_no") or r.get("custom_vehicle") or r.get("vehicle")
+                if not v or not frappe.db.exists("Vehicle", v):
+                    reg = r.get("registration_number") or r.get("license_plate")
+                    if reg:
+                        v = (
+                            frappe.db.get_value("Vehicle", reg, "name")
+                            or frappe.db.get_value("Vehicle", {"license_plate": reg}, "name")
+                            or frappe.db.get_value("Vehicle", {"custom_cleaned_licence_plate_number": reg}, "name")
+                        )
+                if not v and len(vehicles) == 1:
+                    v = vehicles[0]
 
-                    if not v:
-                        continue
+                if not v:
+                    continue
 
-                    code = (r.get("item_code") or r.get("item") or "").strip()
-                    if code:
-                        vehicle_items_map.setdefault(v, set()).add(code)
-            except Exception:
-                pass
+                code = (r.get("item_code") or r.get("item") or "").strip()
+                if code:
+                    vehicle_items_map.setdefault(v, set()).add(code)
 
     all_vehicles = set(vehicles) | set(vehicle_items_map.keys())
 
@@ -2317,6 +2321,7 @@ def revert_vehicle_billed_status_on_cancel(doc, vehicles=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def on_sales_invoice_submit(doc, method=None):
     if isinstance(doc, str):
         doc = frappe.get_doc("Sales Invoice", doc)
@@ -2342,6 +2347,7 @@ def on_sales_invoice_submit(doc, method=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def on_sales_invoice_cancel(doc, method=None):
     if isinstance(doc, str):
         doc = frappe.get_doc("Sales Invoice", doc)
@@ -2362,6 +2368,7 @@ def on_sales_invoice_cancel(doc, method=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def process_sales_invoice_vehicle_logic(doc, method=None):
     """
     Validates registration numbers in Sales Invoice Items:
@@ -2493,6 +2500,7 @@ def set_pending_customer_approval_date(doc, method=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def before_sales_invoice_submit(doc, method=None):
     for idx, item in enumerate(doc.items, 1):
         item.idx = idx
@@ -2533,6 +2541,7 @@ def before_sales_invoice_submit(doc, method=None):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def check_tpin_existence(tpin, docname=None, doc_type="Customer"):
     if not tpin:
         return {"exists": False}
@@ -2571,6 +2580,7 @@ def check_tpin_existence(tpin, docname=None, doc_type="Customer"):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def get_default_billing_start_date(customer_id):
     customer = frappe.get_doc("Customer", customer_id)
     if customer.custom_last_billed_upto_date:
@@ -2628,6 +2638,7 @@ def get_default_billing_start_date(customer_id):
 
 
 @frappe.whitelist()
+@handle_api_errors
 def process_automatic_billing(billing_date=None, customer=None):
     """
     Automatically processes billing for eligible customers based on frequency and billing cycle.
@@ -2683,9 +2694,9 @@ def process_automatic_billing(billing_date=None, customer=None):
                         to_date=cycle_end_date,
                     )
                     frappe.db.commit()
-                except Exception as e:
+                except Exception:
                     frappe.db.rollback()
-                    frappe.log_error(f"Dynamic Auto Billing failed for {cust.name}: {str(e)}", "Automatic Fleet Billing Error")
+                    raise
 
         else:
             # ==========================================================
@@ -2723,9 +2734,9 @@ def process_automatic_billing(billing_date=None, customer=None):
                         if response and isinstance(response, dict) and response.get("status") == "success":
                             frappe.publish_realtime("doc_update", {"doctype": "Customer", "name": cust.name})
 
-                    except Exception as e:
+                    except Exception:
                         frappe.db.rollback()
-                        frappe.log_error(f"Fixed Auto Billing failed for {cust.name}: {str(e)}", "Automatic Fleet Billing Error")
+                        raise
 
 
 

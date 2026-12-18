@@ -1,7 +1,10 @@
+from fleet.api.error_handling import handle_api_errors
+
 import frappe
 from frappe.utils import getdate
 
 @frappe.whitelist()
+@handle_api_errors
 def setup_harsh_demo_data():
     try:
         # 1. Ensure Item Group and Item Types exist
@@ -165,7 +168,6 @@ def setup_harsh_demo_data():
             "period": "2026-01-01 to 2026-06-30",
             "invoice_result": res
         }
-    except Exception as e:
+    except Exception:
         frappe.db.rollback()
-        frappe.log_error("Setup Apex Logistics Demo Data Failed", str(e))
-        return {"status": "error", "message": str(e)}
+        raise
