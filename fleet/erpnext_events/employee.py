@@ -5,11 +5,17 @@ from frappe.utils.password import update_password
 
 _NRC_RE = re.compile(r"^\d{6}/\d{2}/\d$")
 
+# ROLE_MAP = {
+#     "Technician":    ["Technician",          "Material Transfer User"],
+#     "Support":       ["Support Team",        "Material Transfer User"],
+#     "Administrator": ["Fleet Administrator"],
+#     "Manager":       ["Fleet Manager"],
+# }
 ROLE_MAP = {
-    "Technician":    ["Technician",          "Material Transfer User"],
-    "Support":       ["Support Team",        "Material Transfer User"],
+    "Technician":    ["Technician", "Material Transfer User"],
+    "Support":       ["Support Team", "CRM Team", "Material Transfer User"],
     "Administrator": ["Fleet Administrator"],
-    "Manager":       ["Fleet Manager"],
+    "Manager":       ["Fleet Manager", "Material Transfer User", "Stock Manager", "Support Team"],
 }
 
 # Designations that don't need a physical warehouse (office/admin roles)
@@ -41,7 +47,13 @@ def _get_roles_for_designations(doc, designations):
             )
         for role in mapped:
             if role not in roles:
-                roles.append(role)
+                if frappe.db.exists("Role", role):
+                    roles.append(role)
+                else:
+                    frappe.log_error(
+                        f"Role '{role}' does not exist in system (Employee: {doc.name})",
+                        "sync_user_with_employee"
+                    )
     return roles
 
 
