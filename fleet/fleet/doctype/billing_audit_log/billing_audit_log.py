@@ -157,6 +157,7 @@ def _track_invoice_level_changes(doc, before):
 			new_value=new_status,
 		)
 
+
 	# 2. Invoice-level Discount Modified
 	if flt(doc.discount_amount) != flt(before.discount_amount) or flt(
 		doc.additional_discount_percentage
