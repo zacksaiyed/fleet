@@ -236,7 +236,8 @@ doc_events = {
         "on_update": [
             "fleet.override.customer_warehouse.set_customer_warehouse",
             "fleet.custom_py.customer_custom.on_update",
-            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update"
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update",
+            "fleet.custom_py.customer_custom.update_customer_id_on_change"
         ],
         "on_trash": [
             "fleet.override.customer_warehouse.set_customer_warehouse"

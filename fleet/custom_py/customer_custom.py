@@ -373,3 +373,21 @@ def get_customer_series_name(doc, serial_no):
             parent_name = re.sub(r"[^A-Za-z0-9]", "", parent_name)
             return f"TTZ-{parent_name}-{serial_no}"
     return f"TTZ-{serial_no}"
+
+
+def update_customer_id_on_change(doc, method=None):
+    if doc.flags.in_insert or doc.flags.in_rename:
+        return
+    if not doc.name or not doc.name.startswith("TTZ-"):
+        return
+
+    parts = doc.name.split("-")
+    serial_no = parts[-1]
+    if not re.fullmatch(r"\d{5}", serial_no):
+        return
+
+    expected_name = get_customer_series_name(doc, serial_no)
+    if doc.name != expected_name and not frappe.db.exists("Customer", expected_name):
+        original_customer_name = doc.customer_name
+        frappe.rename_doc("Customer", doc.name, expected_name, force=True, show_alert=False)
+        frappe.db.set_value("Customer", expected_name, "customer_name", original_customer_name, update_modified=False)
