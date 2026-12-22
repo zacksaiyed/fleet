@@ -2,23 +2,16 @@ import frappe
 
 
 def set_item_group_from_type(doc, method=None):
-	set_brand_billing_defaults(doc)
+	if doc.get("custom_item_type") == "Services":
+		if doc.get("is_stock_item"):
+			frappe.throw(frappe._("Service items cannot maintain stock."))
+		return
 	if not doc.get("custom_item_type"):
 		return
 	group = doc.custom_item_type
 	if frappe.db.get_value("Item Group", group, "is_group"):
 		frappe.throw("Item Type must be a non-group Item Group.")
 	doc.item_group = group
-
-
-def set_brand_billing_defaults(doc):
-	if not doc.is_new() and not doc.has_value_changed("brand"):
-		return
-	values = frappe.db.get_value(
-		"Brand", doc.brand, ["custom_billing_price", "custom_price_currency"], as_dict=True
-	) if doc.brand else {}
-	doc.custom_default_billing_price = frappe.utils.flt((values or {}).get("custom_billing_price"))
-	doc.custom_default_billing_currency = (values or {}).get("custom_price_currency")
 
 
 def generate_item_details(doc, method=None):
@@ -146,51 +139,3 @@ def set_barcode(doc, barcode_value):
 def on_item_update(doc, method=None):
     # Item overrides do not change Brand or Customer prices.
     pass
-
-
-def on_brand_update(doc, method=None):
-    new_price = frappe.utils.flt(doc.custom_billing_price)
-    if new_price < 0:
-        frappe.throw(frappe._("Brand billing price cannot be negative."))
-
-    old_doc = doc.get_doc_before_save()
-    old_price = frappe.utils.flt(old_doc.get("custom_billing_price")) if old_doc else 0
-
-    if old_doc and old_price == new_price and old_doc.get("custom_price_currency") == doc.get("custom_price_currency"):
-        return
-
-    items = frappe.get_all("Item", filters={"brand": doc.name}, fields=["name"])
-    for item in items:
-        frappe.db.set_value("Item", item.name, {"custom_default_billing_price": new_price, "custom_default_billing_currency": doc.get("custom_price_currency") or "ZMW"}, update_modified=False)
-
-    for model in frappe.get_all("Item Model", filters={"brand": doc.name}, pluck="name"):
-        frappe.db.set_value("Item Model", model, {
-            "price": new_price, "price_currency": doc.get("custom_price_currency") or "ZMW",
-        }, update_modified=False)
-
-    sync_component_price_to_customers(
-        doc.name, new_price, old_price, doc.get("custom_price_currency"), old_doc.get("custom_price_currency") if old_doc else None
-    )
-
-
-def sync_component_price_to_customers(brand, new_price, old_price=0, currency=None, old_currency=None):
-    if not brand or new_price < 0:
-        return
-
-    from fleet.custom_py.customer_custom import create_history_log
-
-    rows = frappe.get_all(
-        "Customer Component Price",
-        filters={"brand": brand, "parenttype": "Customer"},
-        fields=["name", "parent", "customer_price", "price_currency", "effective_from", "effective_to"],
-    )
-    for row in rows:
-        values = {"default_price": new_price, "default_price_currency": currency}
-        customer_price = frappe.utils.flt(row.customer_price)
-        follows_brand = not customer_price or (
-            old_price > 0 and customer_price == old_price and row.price_currency == old_currency
-        )
-        if follows_brand and (customer_price != new_price or row.price_currency != currency):
-            values.update({"customer_price": new_price, "price_currency": currency})
-            create_history_log(row.parent, brand, new_price, row.effective_from, row.effective_to, currency)
-        frappe.db.set_value("Customer Component Price", row.name, values)

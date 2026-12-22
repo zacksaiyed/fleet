@@ -255,6 +255,20 @@
    "translatable": 0,
    "unique": 0,
    "width": null
+  },
+  {
+   "doctype": "Custom Field",
+   "dt": "Data Import",
+   "fieldname": "custom_purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "options": "Purchase Invoice",
+   "insert_after": "custom_brand",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.reference_doctype == \"Item\"",
+   "module": "Fleet",
+   "name": "Data Import-custom_purchase_invoice"
   }
  ],
  "custom_perms": [

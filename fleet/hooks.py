@@ -266,9 +266,6 @@ doc_events = {
         "before_validate": "fleet.override.item.set_item_group_from_type",
         "on_update": "fleet.override.item.on_item_update"
     },
-    "Brand": {
-        "on_update": "fleet.override.item.on_brand_update"
-    },
     "Payment Ledger Entry": {
         "on_update": "fleet.api.billing.refresh_paid_billing_flags"
     },

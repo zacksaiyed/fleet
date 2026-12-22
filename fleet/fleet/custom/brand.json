@@ -74,7 +74,9 @@
    "doctype": "Custom Field",
    "dt": "Brand",
    "module": "Fleet",
-   "name": "Brand-custom_price_currency"
+   "name": "Brand-custom_price_currency",
+   "hidden": 1,
+   "read_only": 1
   },
   {
    "fieldname": "custom_billing_price",
@@ -85,7 +87,9 @@
    "doctype": "Custom Field",
    "dt": "Brand",
    "module": "Fleet",
-   "name": "Brand-custom_billing_price"
+   "name": "Brand-custom_billing_price",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "custom_perms": [

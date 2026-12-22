@@ -1645,32 +1645,29 @@ class Job(Document):
 		try:
 			frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (self.customer,))
 			customer = frappe.get_doc("Customer", self.customer)
-			company = customer.get("custom_billing_company") or frappe.defaults.get_global_default("company")
-			price_currency = frappe.db.get_value("Company", company, "default_currency") if company else None
-			if not price_currency:
-				frappe.throw("Set a default currency on the customer's billing company before adding component prices.")
+			from fleet.billing.component_prices import get_selling_price
 			updated = False
 			for row in self.item_installed_removed:
 				if row.installed_or_removed != "Installed":
 					continue
 
-				brand = frappe.db.get_value("Item", row.item, "brand")
-				if not brand:
+				item_group = frappe.db.get_value("Item", row.item, "item_group")
+				if not item_group:
 					continue
-				brand_details = frappe.db.get_value(
-					"Brand", brand, ["custom_billing_price", "custom_price_currency"], as_dict=True
-				) or {}
-				brand_price = flt(brand_details.get("custom_billing_price"))
-				if customer.get("custom_customer_component_price", {"brand": brand}):
+				if customer.get("custom_customer_component_price", {"item_group": item_group}):
+					continue
+				price = get_selling_price(customer, row.item, self.completed_on_support or nowdate())
+				if not price:
 					continue
 				customer.append("custom_customer_component_price", {
-					"brand": brand,
-					"default_price": brand_price,
+					"item_group": item_group,
+					"default_price": price.rate,
+					"use_selling_price": 1,
 					"effective_from": self.completed_on_support or nowdate(),
 					"last_vehicle": self.vehicle_number,
 					"last_job": self.name,
-					"customer_price": brand_price,
-					"price_currency": brand_details.get("custom_price_currency") or price_currency,
+					"customer_price": price.rate,
+					"price_currency": price.currency,
 				})
 				updated = True
 

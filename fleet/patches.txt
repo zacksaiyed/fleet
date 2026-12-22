@@ -79,3 +79,9 @@ fleet.patches.rename_customers_to_ttz_series
 fleet.patches.seed_item_type_billing_rules
 
 fleet.patches.add_customer_approval_workflow_action
+
+fleet.patches.migrate_component_prices_to_item_group
+
+fleet.patches.use_erpnext_component_selling_prices
+
+fleet.patches.add_item_import_purchase_link

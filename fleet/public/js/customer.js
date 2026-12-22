@@ -600,21 +600,29 @@ function load_vehicle_activities(frm) {
 }
 
 frappe.ui.form.on("Customer Component Price", {
-    async brand(frm, cdt, cdn) {
+    async item_group(frm, cdt, cdn) {
         const row = locals[cdt][cdn];
-        const brand = row.brand;
-        if (!brand) return;
-        const { message } = await frappe.db.get_value("Brand", brand,
-            ["custom_billing_price", "custom_price_currency", "custom_item_type"]);
-        if (!message || row.brand !== brand) return;
-        await frappe.model.set_value(cdt, cdn, {
-            default_price: message.custom_billing_price || 0,
-            default_price_currency: message.custom_price_currency,
-            item_type: message.custom_item_type,
-            customer_price: message.custom_billing_price || 0,
-            price_currency: message.custom_price_currency || "ZMW"
+        if (!row.item_group) return;
+        const item_group = row.item_group;
+        const { message } = await frappe.call({
+            method: "fleet.custom_py.customer_custom.get_component_selling_price",
+            args: {
+                customer: frm.is_new() ? "" : frm.doc.name,
+                company: frm.doc.custom_billing_company,
+                item_group,
+                date: row.effective_from || frappe.datetime.get_today()
+            }
         });
-        row.__previous_price_currency = message.custom_price_currency || "ZMW";
+        if (row.item_group !== item_group) return;
+        row.__previous_price_currency = message.currency || "ZMW";
+        await frappe.model.set_value(cdt, cdn, {
+            default_price: message.rate || 0,
+            default_price_currency: message.currency,
+            item_type: item_group,
+            use_selling_price: 1,
+            customer_price: message.rate || 0,
+            price_currency: message.currency || "ZMW"
+        });
     },
     custom_customer_component_price_add(frm, cdt, cdn) {
         const row = locals[cdt][cdn];

@@ -1,13 +1,13 @@
 from datetime import date
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from fleet.api.billing import _collect_all_billing_items
 from fleet.api.item_type_billing import is_item_charge_enabled
 
 
-class TestItemTypeBillingRules(FrappeTestCase):
+class TestItemTypeBillingRules(IntegrationTestCase):
     def setUp(self):
         previous_user = frappe.session.user
         frappe.set_user("Administrator")
@@ -26,10 +26,6 @@ class TestItemTypeBillingRules(FrappeTestCase):
                         "custom_billing_company": company, "custom_billing_currency": "USD",
                         "custom_usd_0": 20, "custom_usd_1": 10,
                         "custom_installation_cutoff_day": 15, "custom_active_satus_cutoff_day": 15}).db_insert()
-        frappe.get_doc({"doctype": "Customer Component Price", "parent": self.customer,
-                        "parenttype": "Customer", "parentfield": "custom_customer_component_price",
-                        "brand": self.brand, "customer_price": 100, "price_currency": "USD",
-                        "effective_from": "2025-12-01"}).db_insert()
         self.vehicle = self.key + "-VEHICLE"
         frappe.get_doc({"doctype": "Vehicle", "name": self.vehicle, "custom_customer": self.customer}).db_insert()
         self.dashcam = self.make_item("Dashcam")
@@ -41,9 +37,16 @@ class TestItemTypeBillingRules(FrappeTestCase):
                         "customer": self.customer, "month": "2026-01-01", "classification_type": "Local"}).db_insert()
 
     def make_item(self, item_type, chargeable=1):
+        if not frappe.db.exists("Item Group", item_type):
+            frappe.get_doc({"doctype": "Item Group", "name": item_type,
+                            "item_group_name": item_type, "is_group": 0}).db_insert()
+        frappe.get_doc({"doctype": "Customer Component Price", "parent": self.customer,
+                        "parenttype": "Customer", "parentfield": "custom_customer_component_price",
+                        "item_group": item_type, "customer_price": 100, "price_currency": "USD",
+                        "effective_from": "2025-12-01"}).db_insert()
         item = self.key + "-" + item_type
         frappe.get_doc({"doctype": "Item", "name": item, "item_code": item,
-                        "item_name": item, "brand": self.brand, "custom_item_type": item_type}).db_insert()
+                        "item_name": item, "brand": self.brand, "item_group": item_type, "custom_item_type": item_type}).db_insert()
         frappe.get_doc({"doctype": "Vehicle Item", "parent": self.vehicle, "parenttype": "Vehicle",
                         "parentfield": "custom_vehicle_item", "item": item, "item_type": item_type,
                         "status": "Installed", "date_of_installation": "2025-12-01", "date": "2025-12-01",
@@ -98,6 +101,7 @@ class TestItemTypeBillingRules(FrappeTestCase):
         self.assertEqual(rows[0]["custom_final_rate"], 10)
 
     def test_duplicate_item_type_rules_are_rejected(self):
+        self.set_rule("Dashcam", 1, 1)
         settings = frappe.get_doc("Fleet Billing Settings")
         settings.append("item_type_billing_rules", {"item_type": settings.item_type_billing_rules[0].item_type})
         with self.assertRaisesRegex(frappe.ValidationError, "more than once"):

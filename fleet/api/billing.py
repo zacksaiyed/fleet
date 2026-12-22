@@ -430,6 +430,11 @@ def generate_customer_invoice(
 
     usd_to_local = flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local") or 1.0)
 
+    from fleet.billing.component_prices import refresh_customer_prices
+
+    for customer_doc in customer_map.values():
+        refresh_customer_prices(customer_doc)
+
     billing_items = _collect_all_billing_items(
         linked_vehicles=linked_vehicles,
         vehicle_docs=vehicle_docs,
@@ -989,25 +994,27 @@ def _resolve_installation_rate(
     install_date: Any,
     inv_currency: str,
     usd_to_local: float,
+    company: Optional[str] = None,
 ) -> float:
-    """Resolve the customer price for the item's brand on its installation date."""
-    item_brand = frappe.db.get_value("Item", item, "brand") if item else None
-    if not item_brand:
+    """Resolve the customer price for the item's Item Group on its installation date."""
+    item_group = frappe.db.get_value("Item", item, "item_group") if item else None
+    if not item_group:
         return 0.0
 
     rate = 0.0
     price_currency = None
     found = False
+    use_selling_price = False
     for customer_name in (v_customer_id, v_customer.custom_parent_customer):
         if not customer_name:
             continue
         for doctype, filters, rate_field, order_by in (
-            ("Customer Component Price History", {"customer": customer_name, "brand": item_brand}, "rate", "effective_from desc, changed_on desc"),
-            ("Customer Component Price", {"parent": customer_name, "brand": item_brand}, "customer_price", "effective_from desc, idx asc"),
+            ("Customer Component Price History", {"customer": customer_name, "item_group": item_group}, "rate", "effective_from desc, changed_on desc"),
+            ("Customer Component Price", {"parent": customer_name, "item_group": item_group}, "customer_price", "effective_from desc, idx asc"),
         ):
             rows = frappe.db.get_all(
                 doctype, filters=filters,
-                fields=[rate_field, "price_currency", "effective_from", "effective_to"],
+                fields=[rate_field, "price_currency", "effective_from", "effective_to", "use_selling_price"],
                 order_by=order_by,
             )
             for row in rows:
@@ -1018,6 +1025,7 @@ def _resolve_installation_rate(
                 ):
                     rate = flt(row.get(rate_field))
                     price_currency = row.get("price_currency")
+                    use_selling_price = bool(row.get("use_selling_price"))
                     found = True
                     break
             if found:
@@ -1025,11 +1033,18 @@ def _resolve_installation_rate(
         if found:
             break
 
+    if not found or use_selling_price:
+        from fleet.billing.component_prices import get_selling_price
+
+        price = get_selling_price(v_customer, item, install_date, company=company)
+        rate = price.rate if price else 0
+        price_currency = price.currency if price else None
+
     if not rate:
         return 0.0
     if not price_currency:
         frappe.throw(_("Set the price currency for customer component {0} before billing.").format(item))
-    company = frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
+    company = company or frappe.db.get_value("Customer", v_customer_id, "custom_billing_company") or frappe.defaults.get_global_default("company")
     local_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
     invoice_currency = "USD" if inv_currency == "USD" else local_currency
     if not invoice_currency:
@@ -1369,7 +1384,7 @@ def _collect_all_billing_items(
                         )
                     ):
                         rate = _resolve_installation_rate(
-                            v_customer_id, v_customer, vehicle, item, install_date, inv_currency, usd_to_local
+                            v_customer_id, v_customer, vehicle, item, install_date, inv_currency, usd_to_local, company=company
                         )
                         installation_item = _build_installation_invoice_item(
                             item=item, rate=rate, vehicle=vehicle, vehicle_doc=vehicle_doc,
@@ -1741,6 +1756,7 @@ def _create_sales_invoice_from_group(
         return None
 
     inv = frappe.new_doc("Sales Invoice")
+    inv.ignore_pricing_rule = 1
     customer = customer_map.get(group["customer"])
     classification = customer.get("custom_customer_classification") if customer else None
     effective_date = customer.get("custom_conversion_effective_date") if customer else None
