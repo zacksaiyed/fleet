@@ -66,3 +66,4 @@ fleet.patches.rename_customers_to_ttz_series
 fleet.patches.seed_item_type_billing_rules
 
 fleet.patches.add_customer_approval_workflow_action
+fleet.patches.backfill_employee_designations

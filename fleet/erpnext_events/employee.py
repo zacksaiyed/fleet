@@ -53,8 +53,10 @@ def _get_roles_for_designations(doc, designations):
 
 def validate_employee(doc, method):
     designations = _get_employee_designations(doc)
-    if designations and not doc.designation:
+    if doc.get("custom_designations") and designations:
         doc.designation = designations[0]
+    elif doc.designation and not doc.get("custom_designations"):
+        doc.append("custom_designations", {"designation": doc.designation})
 
     if doc.company_email:
         duplicate = frappe.db.get_value(
