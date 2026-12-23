@@ -68,3 +68,4 @@ fleet.patches.seed_item_type_billing_rules
 fleet.patches.add_customer_approval_workflow_action
 fleet.patches.backfill_employee_designations
 fleet.patches.backfill_user_designations
+fleet.patches.remove_sales_invoice_additional_charges_table
