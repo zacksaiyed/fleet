@@ -45,6 +45,9 @@ frappe.ui.form.on("Employee", {
         frm.set_query("designation", () => ({
             filters: [["Designation", "name", "in", ["Technician", "Support", "Administrator", "Manager"]]],
         }));
+        frm.set_query("custom_designations", () => ({
+            filters: [["Designation", "name", "in", ["Technician", "Support", "Administrator", "Manager"]]],
+        }));
     },
 
     refresh(frm) {

@@ -7,17 +7,58 @@ from frappe.utils.password import update_password
 _NRC_RE = re.compile(r"^\d{6}/\d{2}/\d$")
 
 ROLE_MAP = {
-    "Technician":    ["Technician",          "Material Transfer User"],
-    "Support":       ["Support Team",        "Material Transfer User"],
+    "Technician":    ["Technician", "Material Transfer User"],
+    "Support":       ["Support Team", "CRM Team", "Material Transfer User"],
     "Administrator": ["Fleet Administrator"],
-    "Manager":       ["Fleet Manager"],
+    "Manager":       ["Fleet Manager", "Material Transfer User", "Stock Manager", "Support Team"],
 }
 
 # Designations that don't need a physical warehouse (office/admin roles)
 _NO_WAREHOUSE = {"Administrator", "Manager"}
 
 
+def _get_employee_designations(doc):
+    """Return unique ordered designations from custom_designations, falling back to designation."""
+    designations = []
+    if doc.get("custom_designations"):
+        designations = [row.designation for row in doc.custom_designations if row.designation]
+
+    # Fallback for records that only have the standard single designation field set
+    if not designations and doc.get("designation"):
+        designations = [doc.designation]
+
+    return list(dict.fromkeys(designations))
+
+
+def _get_roles_for_designations(doc, designations):
+    """Merge roles for all selected designations, skipping roles that do not exist."""
+    roles = []
+    for des in designations:
+        mapped = ROLE_MAP.get(des, [])
+        if not mapped:
+            frappe.log_error(
+                f"No roles mapped for designation: {des} (Employee: {doc.name})",
+                "sync_user_with_employee"
+            )
+        for role in mapped:
+            if role not in roles:
+                if frappe.db.exists("Role", role):
+                    roles.append(role)
+                else:
+                    frappe.log_error(
+                        f"Role '{role}' does not exist in system (Employee: {doc.name})",
+                        "sync_user_with_employee"
+                    )
+    return roles
+
+
 def validate_employee(doc, method):
+    designations = _get_employee_designations(doc)
+    if doc.get("custom_designations") and designations:
+        doc.designation = designations[0]
+    elif doc.designation and not doc.get("custom_designations"):
+        doc.append("custom_designations", {"designation": doc.designation})
+
     if doc.company_email:
         duplicate = frappe.db.get_value(
             "Employee",
@@ -98,12 +139,9 @@ def _create_user(doc):
     # NOTE: "Employee" role is intentionally NOT added here — ERPNext strips it during
     # insert because no Employee has user_id pointing to this user yet.
     # It is added below after db_set links the Employee record.
-    designation_roles = ROLE_MAP.get(doc.designation, [])
-    if not designation_roles:
-        frappe.log_error(
-            f"No roles mapped for designation: {doc.designation} (Employee: {doc.name})",
-            "sync_user_with_employee"
-        )
+    designations = _get_employee_designations(doc)
+    user_doc.custom_designations = ", ".join(designations)
+    designation_roles = _get_roles_for_designations(doc, designations)
     for role in designation_roles:
         user_doc.append("roles", {"role": role})
 
@@ -123,10 +161,10 @@ def _create_user(doc):
     user_doc.append("roles", {"role": "Employee"})
     user_doc.save(ignore_permissions=True)
 
-    if doc.designation not in _NO_WAREHOUSE:
+    if any(d not in _NO_WAREHOUSE for d in designations):
         _update_warehouse_user(doc.name)
 
-    if doc.designation == "Support":
+    if "Support" in designations and not (set(designations) & _NO_WAREHOUSE):
         _create_own_record_permissions(user_doc.name, doc.name)
 
     frappe.msgprint(
@@ -179,12 +217,9 @@ def _update_user(doc, current_user_name):
         if r.role in managed_roles:
             user_doc.remove(r)
 
-    designation_roles = ROLE_MAP.get(doc.designation, [])
-    if not designation_roles:
-        frappe.log_error(
-            f"No roles mapped for designation: {doc.designation} (Employee: {doc.name})",
-            "sync_user_with_employee"
-        )
+    designations = _get_employee_designations(doc)
+    user_doc.custom_designations = ", ".join(designations)
+    designation_roles = _get_roles_for_designations(doc, designations)
     roles = ["Employee"] + designation_roles
     for role in roles:
         user_doc.append("roles", {"role": role})
@@ -195,7 +230,7 @@ def _update_user(doc, current_user_name):
     if doc.user_id != current_user_name:
         doc.db_set("user_id", current_user_name)
 
-    if doc.designation not in _NO_WAREHOUSE:
+    if any(d not in _NO_WAREHOUSE for d in designations):
         _update_warehouse_user(doc.name)
 
     frappe.msgprint(

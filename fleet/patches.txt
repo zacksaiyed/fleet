@@ -85,3 +85,6 @@ fleet.patches.migrate_component_prices_to_item_group
 fleet.patches.use_erpnext_component_selling_prices
 
 fleet.patches.add_item_import_purchase_link
+fleet.patches.backfill_employee_designations
+fleet.patches.backfill_user_designations
+fleet.patches.remove_sales_invoice_additional_charges_table

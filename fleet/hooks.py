@@ -251,7 +251,8 @@ doc_events = {
         "on_update": [
             "fleet.override.customer_warehouse.set_customer_warehouse",
             "fleet.custom_py.customer_custom.on_update",
-            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update"
+            "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update",
+            "fleet.custom_py.customer_custom.update_customer_id_on_change"
         ],
         "on_trash": [
             "fleet.override.customer_warehouse.set_customer_warehouse"
@@ -287,7 +288,6 @@ doc_events = {
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
         "validate": [
-            "fleet.api.billing.sync_additional_charges",
             "fleet.api.billing.clear_installation_rate_codes",
             "fleet.api.billing.process_sales_invoice_vehicle_logic",
             "fleet.api.advance_outstanding.update_summary"

@@ -4,7 +4,7 @@ import frappe
 
 
 def handle_api_errors(function):
-    """Log successful calls and propagate API failures to Frappe."""
+    """Log successful calls and all API errors (including 4xx validations) without swallowing failures."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         try:
@@ -26,21 +26,21 @@ def handle_api_errors(function):
             return result
         except Exception as error:
             status_code = getattr(error, "http_status_code", 500) or 500
-            if status_code >= 500:
-                try:
-                    frappe.log_error(
-                        title=f"Fleet API Error ({status_code})",
-                        message=(
-                            f"Endpoint: {function.__module__}.{function.__name__}\n"
-                            f"Status: {status_code}\n"
-                            f"Error Type: {type(error).__name__}\n"
-                            f"Message: {error}\n\n"
-                            f"{frappe.get_traceback()}"
-                        ),
-                    )
-                except Exception:
-                    # A logging failure must not replace the original exception.
-                    pass
+            try:
+                frappe.log_error(
+                    title=f"Fleet API Error ({status_code})",
+                    message=(
+                        f"Endpoint: {function.__module__}.{function.__name__}\n"
+                        f"Status: {status_code}\n"
+                        f"Error Type: {type(error).__name__}\n"
+                        f"Message: {error}\n\n"
+                        f"{frappe.get_traceback()}"
+                    ),
+                    defer_insert=True,
+                )
+            except Exception:
+                # A logging failure must not replace the original exception.
+                pass
             raise
 
     return wrapped

@@ -34,7 +34,7 @@ def log_billing_event(
 			"event_type": event_type,
 			"old_value": old_value,
 			"new_value": new_value,
-			"performed_by": performed_by or frappe.session.user,
+			"performed_by": frappe.db.get_value("User", performed_by or frappe.session.user, "full_name") or (performed_by or frappe.session.user),
 			"performed_on": now_datetime(),
 			"remarks": remarks,
 		}
