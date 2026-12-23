@@ -139,6 +139,7 @@ def _create_user(doc):
     # insert because no Employee has user_id pointing to this user yet.
     # It is added below after db_set links the Employee record.
     designations = _get_employee_designations(doc)
+    user_doc.custom_designations = ", ".join(designations)
     designation_roles = _get_roles_for_designations(doc, designations)
     for role in designation_roles:
         user_doc.append("roles", {"role": role})
@@ -216,6 +217,7 @@ def _update_user(doc, current_user_name):
             user_doc.remove(r)
 
     designations = _get_employee_designations(doc)
+    user_doc.custom_designations = ", ".join(designations)
     designation_roles = _get_roles_for_designations(doc, designations)
     roles = ["Employee"] + designation_roles
     for role in roles:

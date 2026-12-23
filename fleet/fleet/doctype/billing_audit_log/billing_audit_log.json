@@ -48,9 +48,8 @@
   },
   {
    "fieldname": "performed_by",
-   "fieldtype": "Link",
-   "label": "Performed By",
-   "options": "User"
+   "fieldtype": "Data",
+   "label": "Performed By"
   },
   {
    "fieldname": "performed_on",
