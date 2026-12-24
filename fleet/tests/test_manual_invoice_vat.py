@@ -32,7 +32,7 @@ class TestManualInvoiceVAT(IntegrationTestCase):
         self.customer = frappe.get_doc({
             "doctype": "Customer", "name": "MANUAL-VAT-" + suffix, "customer_name": "Manual VAT Test",
             "customer_type": "Company", "customer_group": "All Customer Groups", "territory": "All Territories",
-            "custom_customer_classification": WHITE_COMPANY, "custom_vat_applicable": 1,
+            "custom_customer_classification": WHITE_COMPANY,
         })
         self.customer.db_insert()
         self.item = frappe.get_doc({
@@ -56,7 +56,7 @@ class TestManualInvoiceVAT(IntegrationTestCase):
         )
         return frappe.get_doc("Sales Invoice", name)
 
-    def test_customer_flag_company_rule_and_default_template_do_not_add_vat(self):
+    def test_company_rule_and_default_template_do_not_add_vat(self):
         invoice = self.generated_invoice()
         self.assertFalse(invoice.taxes)
         self.assertFalse(invoice.taxes_and_charges)
@@ -68,8 +68,6 @@ class TestManualInvoiceVAT(IntegrationTestCase):
         self.assertEqual(flt(invoice.grand_total), 100)
 
     def test_manually_added_invoice_tax_is_preserved_on_save(self):
-        self.customer.custom_vat_applicable = 0
-        self.customer.db_update()
         invoice = self.generated_invoice()
         invoice.append("taxes", {"charge_type": "On Net Total", "account_head": self.tax_account.name,
                                  "rate": 16, "description": "Manual VAT"})

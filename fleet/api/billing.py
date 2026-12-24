@@ -406,7 +406,7 @@ def generate_customer_invoice(
             for start, end in cycles:
                 result = generate_customer_invoice(
                     customer_id=customer_id, from_date=start, to_date=end, vehicles=vehicles,
-                    is_partial=is_partial, company=company, vat_applicable=vat_applicable,
+                    is_partial=is_partial, company=company,
                 )
                 if result.get("status") == "error":
                     frappe.throw(result.get("message"))
@@ -459,7 +459,7 @@ def generate_customer_invoice(
             if next_period:
                 return generate_customer_invoice(
                     customer_id=customer_id, from_date=next_period[0], to_date=next_period[1],
-                    vehicles=vehicles, is_partial=is_partial, company=company, vat_applicable=vat_applicable,
+                    vehicles=vehicles, is_partial=is_partial, company=company,
                 )
         return {"status": "info", "message": _("No eligible items found for this period; existing invoices may already cover it.")}
 
@@ -1009,7 +1009,7 @@ def _resolve_installation_rate(
         if not customer_name:
             continue
         for doctype, filters, rate_field, order_by in (
-            ("Customer Component Price History", {"customer": customer_name, "item_group": item_group}, "rate", "effective_from desc, changed_on desc"),
+            ("Customer Component Price History", {"customer": customer_name, "item_group": item_group, "is_legacy_brand_rate": 0}, "rate", "effective_from desc, changed_on desc"),
             ("Customer Component Price", {"parent": customer_name, "item_group": item_group}, "customer_price", "effective_from desc, idx asc"),
         ):
             rows = frappe.db.get_all(
@@ -2128,10 +2128,14 @@ def update_vehicle_billed_status_on_submit(doc, vehicles=None, default_billing_d
             vehicle_items_map.setdefault(v, set()).add(item_code)
 
         item_month = item.get("custom_billing_month")
-        if item_month:
+        if item.get("custom_service_to"):
+            item_end = getdate(item.custom_service_to)
+        elif item_month:
             item_end = get_last_day(getdate(item_month))
         else:
             item_end = getdate(default_billing_date) if default_billing_date else None
+        if item_end and default_billing_date:
+            item_end = min(item_end, getdate(default_billing_date))
 
         if item_end:
             if v not in vehicle_dates_map or item_end > vehicle_dates_map[v]:
@@ -2203,10 +2207,11 @@ def _subscription_period_is_covered(intervals: list, start_date, end_date) -> bo
     return next_date > end_date
 
 
-def _get_subscription_intervals(vehicle, paid_only: bool = False, include_drafts: bool = False, company: Optional[str] = None) -> dict:
+def _get_subscription_intervals(vehicle, paid_only: bool = False, include_drafts: bool = False, company: Optional[str] = None, exclude_invoice: Optional[str] = None) -> dict:
     annual_coverage = get_annual_advance_coverage(vehicle, company=company)
     coverage_rows = frappe.db.sql(
         """SELECT detail.item_code, detail.custom_custom_biling_month, detail.custom_waived,
+                  detail.custom_billing_month, detail.custom_service_from, detail.custom_service_to,
                   detail.custom_waiver_reason,
                   invoice.custom_billing_start_date, invoice.custom_billing_from,
                   invoice.custom_billing_end_date, invoice.custom_billing_to,
@@ -2217,20 +2222,27 @@ def _get_subscription_intervals(vehicle, paid_only: bool = False, include_drafts
              AND IFNULL(invoice.is_return, 0) = 0
              AND (%(company)s IS NULL OR invoice.company = %(company)s)
              AND (%(paid_only)s = 0 OR (invoice.status = 'Paid' AND invoice.outstanding_amount <= 0))
+             AND invoice.name != %(exclude_invoice)s
              AND detail.custom_is_subscription = 1
              AND (IFNULL(detail.custom_waived, 0) = 0 OR detail.custom_billing_decision = 'Chargeable')
              AND (detail.custom_vehicle = %(vehicle)s
                   OR detail.custom_registration_number = %(vehicle)s
                   OR detail.custom_registration_number = %(plate)s)""",
         {"vehicle": vehicle.name, "plate": vehicle.license_plate or vehicle.name,
-         "paid_only": int(paid_only), "include_drafts": int(include_drafts and not paid_only), "company": company},
+         "paid_only": int(paid_only), "include_drafts": int(include_drafts and not paid_only), "company": company,
+         "exclude_invoice": exclude_invoice or ""},
         as_dict=True,
     )
     intervals = {}
     for row in coverage_rows:
         start = getdate(row.custom_billing_start_date or row.custom_billing_from or row.posting_date)
         end = getdate(row.custom_billing_end_date or row.custom_billing_to or row.posting_date)
-        if row.custom_custom_biling_month:
+        start = max(start, getdate(row.custom_service_from)) if row.custom_service_from else start
+        end = min(end, getdate(row.custom_service_to)) if row.custom_service_to else end
+        if row.custom_billing_month:
+            month = getdate(row.custom_billing_month)
+            start, end = max(start, month), min(end, get_last_day(month))
+        elif row.custom_custom_biling_month:
             month_number = cint(row.custom_custom_biling_month)
             year = start.year + int(month_number < start.month)
             month = getdate(f"{year}-{month_number:02d}-01")

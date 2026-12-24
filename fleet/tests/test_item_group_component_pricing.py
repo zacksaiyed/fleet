@@ -94,6 +94,19 @@ class TestItemGroupComponentPricing(IntegrationTestCase):
         refresh_customer_prices(frappe.get_doc("Customer", self.customer))
         self.assertEqual(self.resolve(), 80)
 
+    def test_default_price_uses_current_rule_for_older_component_rows(self):
+        from frappe.utils import today
+
+        row = self.add_rate(rate=0, use_selling_price=1)
+        self.rule.valid_from = today()
+        self.rule.rate = 150
+        self.rule.save()
+        refresh_customer_prices(frappe.get_doc("Customer", self.customer))
+        price = frappe.db.get_value("Customer Component Price", row.name,
+                                    ["default_price", "customer_price"], as_dict=True)
+        self.assertEqual(price.default_price, 150)
+        self.assertEqual(price.customer_price, 150)
+
     def test_history_preserves_customer_agreed_rate(self):
         self.add_rate(rate=75)
         frappe.get_doc({"doctype": "Customer Component Price History", "customer": self.customer,
@@ -140,6 +153,30 @@ class TestItemGroupComponentPricing(IntegrationTestCase):
                              effective_from="2026-01-01", effective_to=None)]
         with self.assertRaisesRegex(frappe.ValidationError, "Conflicting prices"):
             assert_compatible_prices(rows, "rate", self.customer, self.item_group, "Customer Component Price History")
+
+    def test_vehicle_backfill_adds_one_group_and_preserves_agreed_rate(self):
+        from fleet.patches.backfill_vehicle_component_prices import execute
+
+        frappe.get_doc({"doctype": "Warehouse", "name": self.key + "-WH", "warehouse_name": self.key,
+                        "company": frappe.db.get_single_value("Global Defaults", "default_company"),
+                        "custom_customer_name": self.customer}).db_insert()
+        vehicle = self.key + "-VEHICLE"
+        frappe.get_doc({"doctype": "Vehicle", "name": vehicle,
+                        "license_plate": vehicle, "custom_customer": self.customer}).db_insert()
+        for item in self.items:
+            frappe.get_doc({"doctype": "Vehicle Item", "parent": vehicle, "parenttype": "Vehicle",
+                            "parentfield": "custom_vehicle_item", "item": item + " ",
+                            "status": "Installed", "date_of_installation": "2026-01-15"}).db_insert()
+        execute()
+        rows = frappe.get_doc("Customer", self.customer).custom_customer_component_price
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0].item_group, rows[0].customer_price), (self.item_group, 100))
+        frappe.db.set_value("Customer Component Price", rows[0].name,
+                            {"customer_price": 75, "use_selling_price": 0})
+        execute()
+        rows = frappe.get_doc("Customer", self.customer).custom_customer_component_price
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].customer_price, 75)
 
     def test_other_company_rule_is_not_used(self):
         self.rule.company = ""

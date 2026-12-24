@@ -69,7 +69,7 @@ def update_customer_defaults(customer):
             flt(old.customer_price) != flt(row.customer_price) or old.price_currency != row.price_currency
         ) and not customer.flags.get("refresh_selling_prices"):
             row.use_selling_price = 0
-        price = get_group_price(customer, row.item_group, row.effective_from or getdate()) if row.item_group else None
+        price = get_group_price(customer, row.item_group, getdate()) if row.item_group else None
         row.default_price = price.rate if price else 0
         row.default_price_currency = price.currency if price else None
         row.item_type = row.item_group

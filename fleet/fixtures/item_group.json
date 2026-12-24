@@ -1,0 +1,84 @@
+[
+ {
+  "name": "All Item Groups",
+  "item_group_name": "All Item Groups",
+  "parent_item_group": "",
+  "is_group": "1",
+  "doctype": "Item Group",
+  "item_group_defaults": []
+ },
+ {
+  "name": "GPS Device",
+  "item_group_name": "GPS Device",
+  "parent_item_group": "All Item Groups",
+  "is_group": "0",
+  "doctype": "Item Group",
+  "item_group_defaults": []
+ },
+ {
+  "name": "Fuel Sensor",
+  "item_group_name": "Fuel Sensor",
+  "parent_item_group": "All Item Groups",
+  "is_group": "0",
+  "doctype": "Item Group",
+  "item_group_defaults": [
+   {
+    "name": "cp86lml0v6",
+    "company": "Track and Trace Zambia LTD (Test)",
+    "default_warehouse": null,
+    "default_price_list": null,
+    "default_discount_account": null,
+    "buying_cost_center": null,
+    "default_supplier": null,
+    "expense_account": null,
+    "default_provisional_account": null,
+    "selling_cost_center": null,
+    "income_account": "4100005 - Fuel Sensor (Sales) - TTZ",
+    "deferred_expense_account": null,
+    "deferred_revenue_account": null,
+    "doctype": "Item Default"
+   }
+  ]
+ },
+ {
+  "name": "SIM",
+  "item_group_name": "SIM",
+  "parent_item_group": "All Item Groups",
+  "is_group": "0",
+  "doctype": "Item Group",
+  "item_group_defaults": []
+ },
+ {
+  "name": "Temperature",
+  "item_group_name": "Temperature",
+  "parent_item_group": "All Item Groups",
+  "is_group": "0",
+  "doctype": "Item Group",
+  "item_group_defaults": []
+ },
+ {
+  "name": "DASHCAM",
+  "item_group_name": "DASHCAM",
+  "parent_item_group": "All Item Groups",
+  "is_group": "0",
+  "doctype": "Item Group",
+  "item_group_defaults": [
+   {
+    "name": "3d20f7fb15",
+    "company": "Track and Trace Zambia LTD (Test)",
+    "default_warehouse": null,
+    "default_price_list": null,
+    "default_discount_account": null,
+    "buying_cost_center": null,
+    "default_supplier": null,
+    "expense_account": null,
+    "default_provisional_account": null,
+    "selling_cost_center": null,
+    "income_account": "4100010 - Dashcams - TTZ",
+    "deferred_expense_account": null,
+    "deferred_revenue_account": null,
+    "doctype": "Item Default"
+   }
+  ]
+ }
+]

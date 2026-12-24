@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import getdate
 
+from fleet.api.advance_period import advance_month_count
+
 
 @frappe.whitelist(methods=["POST"])
 @handle_api_errors
@@ -175,7 +177,7 @@ def _validate_dates(from_date, to_date):
     if end_date < start_date:
         frappe.throw(_("To Date cannot be before From Date."))
 
-    months = (end_date.year - start_date.year) * 12 + end_date.month - start_date.month + 1
+    months = advance_month_count(start_date, end_date)
     return start_date, end_date, months
 
 
@@ -192,6 +194,7 @@ def _store_advance_vehicle_details(invoice_names, vehicles, months):
     for invoice_name in invoice_names:
         invoice = frappe.get_doc("Sales Invoice", invoice_name)
         invoice.custom_is_advance_payment = 1
+        invoice.custom_advance_months = months
         invoice_vehicles = {row.custom_vehicle for row in invoice.items if row.custom_vehicle}
         for vehicle in vehicles:
             if vehicle in invoice_vehicles:

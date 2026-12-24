@@ -67,6 +67,7 @@ doctype_js = {
   "Vehicle"     : "public/js/vehicle.js",
   "Customer"    : "public/js/customer.js",
   "Sales Invoice": "public/js/sales_invoice.js",
+  "Sales Order": "public/js/sales_order.js",
   "Payment Entry": "public/js/payment_entry.js"
 }
 
@@ -282,12 +283,20 @@ doc_events = {
         "on_submit": "fleet.api.billing.refresh_paid_billing_flags",
         "on_cancel": "fleet.api.billing.refresh_paid_billing_flags"
     },
+    "Sales Order": {
+        "validate": [
+            "fleet.api.sales_order.validate_vehicle_customer",
+            "fleet.api.sales_order.validate_installation_charges",
+            "fleet.api.sales_order_advance.validate_order",
+        ]
+    },
     "Sales Invoice": {
         "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
         "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
         "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
         "validate": [
+            "fleet.api.sales_order_advance.prepare_invoice",
             "fleet.api.billing.clear_installation_rate_codes",
             "fleet.api.billing.process_sales_invoice_vehicle_logic",
             "fleet.api.advance_outstanding.update_summary"
@@ -295,7 +304,8 @@ doc_events = {
         "before_save": "fleet.api.billing.set_pending_customer_approval_date",
         "before_submit": [
             "fleet.custom_py.zra_sales_guard.prepare_sales_submit",
-            "fleet.api.billing.before_sales_invoice_submit"
+            "fleet.api.billing.before_sales_invoice_submit",
+            "fleet.api.sales_order_advance.check_invoice_overlap"
         ],
         "on_submit": [
             "fleet.api.billing.on_sales_invoice_submit",
@@ -429,6 +439,8 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Item Group", "filters": [["name", "in", ["All Item Groups", "GPS Device", "Fuel Sensor", "SIM", "Temperature", "DASHCAM"]]]},
+    {"dt": "Pricing Rule", "filters": [["name", "in", ["PRLE-0001", "PRLE-0002", "PRLE-0003", "PRLE-0004"]]]},
     {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Notification", "filters": [
         ["name", "in", ["Fleet Invoice Pending Approval PDF", "Fleet Final Invoice PDF"]]

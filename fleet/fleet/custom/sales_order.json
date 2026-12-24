@@ -1,0 +1,78 @@
+{
+ "doctype": "Sales Order",
+ "custom_fields": [
+  {
+   "fieldname": "custom_advance_section",
+   "fieldtype": "Section Break",
+   "label": "Advance Subscription",
+   "insert_after": "customer_name",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_advance_section",
+   "module": "Fleet",
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_is_advance_payment",
+   "fieldtype": "Check",
+   "label": "Advance Subscription",
+   "insert_after": "custom_advance_section",
+   "default": "0",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_is_advance_payment",
+   "module": "Fleet",
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_billing_start_date",
+   "fieldtype": "Date",
+   "label": "Subscription Start Date",
+   "insert_after": "custom_is_advance_payment",
+   "depends_on": "custom_is_advance_payment",
+   "mandatory_depends_on": "custom_is_advance_payment",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_billing_start_date",
+   "module": "Fleet",
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_advance_months",
+   "fieldtype": "Int",
+   "label": "Subscription Months",
+   "insert_after": "custom_billing_start_date",
+   "default": "1",
+   "depends_on": "custom_is_advance_payment",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_advance_months",
+   "module": "Fleet",
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_billing_end_date",
+   "fieldtype": "Date",
+   "label": "Subscription End Date",
+   "insert_after": "custom_advance_months",
+   "read_only": 1,
+   "depends_on": "custom_is_advance_payment",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_billing_end_date",
+   "module": "Fleet",
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_advance_vehicle_details",
+   "fieldtype": "Table",
+   "label": "Advance Vehicles",
+   "options": "Vehicle Invoice Detail",
+   "insert_after": "custom_billing_end_date",
+   "read_only": 0,
+   "depends_on": "custom_is_advance_payment",
+   "dt": "Sales Order",
+   "name": "Sales Order-custom_advance_vehicle_details",
+   "module": "Fleet",
+   "no_copy": 0
+  }
+ ],
+ "property_setters": [],
+ "custom_perms": [],
+ "sync_on_migrate": 1
+}

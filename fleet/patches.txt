@@ -53,6 +53,7 @@ fleet.patches.remove_customer_partial_billing_checkbox
 fleet.patches.remove_customer_empty_column
 fleet.patches.backfill_component_price_currency
 fleet.patches.fix_final_invoice_notification_event
+fleet.patches.ensure_billing_item_groups
 fleet.patches.map_item_types_to_item_groups
 fleet.patches.backfill_component_item_type_brand
 fleet.patches.backfill_item_model_currency
@@ -80,6 +81,7 @@ fleet.patches.seed_item_type_billing_rules
 
 fleet.patches.add_customer_approval_workflow_action
 
+fleet.patches.resolve_approved_item_group_prices
 fleet.patches.migrate_component_prices_to_item_group
 
 fleet.patches.use_erpnext_component_selling_prices
@@ -88,3 +90,14 @@ fleet.patches.add_item_import_purchase_link
 fleet.patches.backfill_employee_designations
 fleet.patches.backfill_user_designations
 fleet.patches.remove_sales_invoice_additional_charges_table
+fleet.patches.remove_customer_vat_applicable
+
+fleet.patches.add_sales_order_vehicle_fields
+
+fleet.patches.sync_sales_order_billing_configuration
+
+fleet.patches.add_sales_order_advance_billing
+
+fleet.patches.backfill_vehicle_component_prices
+
+fleet.patches.backfill_missing_installation_dates

@@ -63,18 +63,17 @@ def validate_vehicle(doc, method=None):
 
 def _sync_vehicle_item_dates(row):
     if row.status == "Installed":
-        if row.has_value_changed("date"):
+        if not row.date and not row.date_of_installation:
+            added_on = frappe.utils.nowdate() if row.is_new() else row.creation or frappe.utils.nowdate()
+            row.date = row.date_of_installation = frappe.utils.getdate(added_on)
+        elif row.date and row.has_value_changed("date"):
             row.date_of_installation = row.date
-        elif row.has_value_changed("date_of_installation"):
+        elif row.date_of_installation and row.has_value_changed("date_of_installation"):
             row.date = row.date_of_installation
         elif row.date and row.date != row.date_of_installation:
             row.date_of_installation = row.date
         elif row.date_of_installation and not row.date:
             row.date = row.date_of_installation
-        elif not row.date and not row.date_of_installation:
-            today = frappe.utils.nowdate()
-            row.date = today
-            row.date_of_installation = today
     elif row.status == "Removed":
         row.date_of_removal = row.date_of_removal or row.date or frappe.utils.nowdate()
 

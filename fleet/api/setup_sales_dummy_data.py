@@ -117,11 +117,9 @@ def setup_sales_invoice_dummy_data():
             cust.custom_invoice_generation_mode = "Per Customer"
             cust.custom_installation_cutoff_day = 15
             cust.custom_active_satus_cutoff_day = 15
-            cust.custom_vat_applicable = 1
             cust.insert(ignore_permissions=True)
         else:
             cust = frappe.get_doc("Customer", customer_name)
-            cust.custom_vat_applicable = 1
             cust.save(ignore_permissions=True)
 
         # 5. Vehicles Configuration (Local & CB)

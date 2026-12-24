@@ -17,7 +17,8 @@
   "column_break_dhis",
   "changed_by",
   "changed_on",
-  "change_reason"
+  "change_reason",
+  "is_legacy_brand_rate"
  ],
  "fields": [
   {
@@ -102,6 +103,14 @@
    "label": "Use ERPNext Selling Price",
    "default": "0",
    "description": "Resolve the rate from selling Item Prices and Pricing Rules on the installation date."
+  },
+  {
+   "fieldname": "is_legacy_brand_rate",
+   "fieldtype": "Check",
+   "label": "Archived Brand Price",
+   "default": "0",
+   "read_only": 1,
+   "in_list_view": 1
   }
  ],
  "grid_page_length": 50,

@@ -278,7 +278,6 @@ def setup_all_dummy_data_and_invoices():
         cust.custom_invoice_generation_mode = "Per Customer"
         cust.custom_installation_cutoff_day = 15
         cust.custom_active_satus_cutoff_day = 15
-        cust.custom_vat_applicable = 1
         
         # Subscription Rates (USD and LOCAL)
         cust.custom_usd_0 = 50.0    # CB rate (USD)

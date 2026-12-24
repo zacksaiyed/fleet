@@ -19,7 +19,8 @@ def execute():
         ("Customer Component Price History", "customer", "rate"),
     ):
         grouped = defaultdict(list)
-        for row in frappe.get_all(doctype, fields=[
+        filters = {"is_legacy_brand_rate": 0} if doctype == "Customer Component Price History" else {}
+        for row in frappe.get_all(doctype, filters=filters, fields=[
             "name", customer_field, "brand", "item_group", rate_field,
             "price_currency", "effective_from", "effective_to",
         ]):
@@ -46,6 +47,6 @@ def assert_compatible_prices(rows, rate_field, customer, group, doctype):
             end = min(getdate(row.effective_to) if row.effective_to else date.max,
                       getdate(previous.effective_to) if previous.effective_to else date.max)
             if start <= end and (flt(row.get(rate_field)) != flt(previous.get(rate_field))
-                                 or row.price_currency != previous.price_currency):
+                                 or (flt(row.get(rate_field)) and row.price_currency != previous.price_currency)):
                 frappe.throw(_("Conflicting prices for customer {0}, Item Group {1}: {2} and {3}. Use matching prices or non-overlapping effective dates before migration.").format(
                     customer, group, previous.name, row.name))

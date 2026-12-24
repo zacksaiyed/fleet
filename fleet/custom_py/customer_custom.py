@@ -336,7 +336,7 @@ def sync_vehicle_component_prices(doc, method=None):
     if not doc.custom_customer:
         return
     installed = {
-        row.item: row for row in doc.get("custom_vehicle_item", [])
+        row.item.rstrip(" "): row for row in doc.get("custom_vehicle_item", [])
         if row.item and row.status == "Installed"
     }
     if not installed:
@@ -353,7 +353,7 @@ def sync_vehicle_component_prices(doc, method=None):
         item_group = item.item_group
         if not item_group or item_group in existing:
             continue
-        installation = installed[item.name]
+        installation = installed[item.name.rstrip(" ")]
         from fleet.billing.component_prices import get_selling_price
         effective_from = installation.get("date_of_installation") or installation.date or today()
         price = get_selling_price(customer, item.name, effective_from)

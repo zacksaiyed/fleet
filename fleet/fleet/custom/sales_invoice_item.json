@@ -2060,6 +2060,54 @@
    "translatable": 0,
    "unique": 0,
    "width": null
+  },
+  {
+   "fieldname": "custom_billing_month",
+   "fieldtype": "Date",
+   "label": "Billing Month Date",
+   "insert_after": "custom_billing_month_label",
+   "dt": "Sales Invoice Item",
+   "name": "Sales Invoice Item-custom_billing_month",
+   "module": "Fleet",
+   "read_only": 1,
+   "hidden": 0,
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_service_from",
+   "fieldtype": "Date",
+   "label": "Service From",
+   "insert_after": "custom_billing_month",
+   "dt": "Sales Invoice Item",
+   "name": "Sales Invoice Item-custom_service_from",
+   "module": "Fleet",
+   "read_only": 1,
+   "hidden": 0,
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_service_to",
+   "fieldtype": "Date",
+   "label": "Service To",
+   "insert_after": "custom_service_from",
+   "dt": "Sales Invoice Item",
+   "name": "Sales Invoice Item-custom_service_to",
+   "module": "Fleet",
+   "read_only": 1,
+   "hidden": 0,
+   "no_copy": 0
+  },
+  {
+   "fieldname": "custom_advance_pricing_key",
+   "fieldtype": "Data",
+   "label": "Advance Pricing Reference",
+   "insert_after": "custom_service_to",
+   "dt": "Sales Invoice Item",
+   "name": "Sales Invoice Item-custom_advance_pricing_key",
+   "module": "Fleet",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 0
   }
  ],
  "custom_perms": [],
