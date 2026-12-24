@@ -1,16 +1,17 @@
-"""Create Fleet Item Groups before legacy Item Type and component-price migrations."""
+"""Create missing Fleet Item Groups without changing site-specific defaults."""
 
 import frappe
 
 
+BILLING_ITEM_GROUPS = ("All Item Groups", "GPS Device", "Fuel Sensor", "SIM", "Temperature", "DASHCAM")
+
+
 def execute():
-    path = frappe.get_app_path("fleet", "fixtures", "item_group.json")
-    for definition in frappe.get_file_json(path):
-        if frappe.db.exists("Item Group", definition["name"]):
+    for name in BILLING_ITEM_GROUPS:
+        if frappe.db.exists("Item Group", name):
             continue
-        # Warehouse/account defaults remain site-specific during preflight creation.
         frappe.get_doc({
-            "doctype": "Item Group", "item_group_name": definition["item_group_name"],
-            "parent_item_group": definition.get("parent_item_group"),
-            "is_group": int(definition["is_group"]),
+            "doctype": "Item Group", "item_group_name": name,
+            "parent_item_group": None if name == "All Item Groups" else "All Item Groups",
+            "is_group": int(name == "All Item Groups"),
         }).insert(ignore_permissions=True)

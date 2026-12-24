@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.patches.ensure_billing_item_groups import execute
+from fleet.patches.ensure_billing_item_groups import BILLING_ITEM_GROUPS, execute
 
 
 class TestBillingConfigurationFixtures(IntegrationTestCase):
@@ -17,9 +17,18 @@ class TestBillingConfigurationFixtures(IntegrationTestCase):
         execute()
         after = frappe.get_doc("Item Group", "GPS Device").as_dict()
         self.assertEqual(before, after)
-        fixtures = frappe.get_file_json(frappe.get_app_path("fleet", "fixtures", "item_group.json"))
-        for row in fixtures:
-            self.assertEqual(frappe.db.count("Item Group", {"name": row["name"]}), 1)
+        for name in BILLING_ITEM_GROUPS:
+            self.assertEqual(frappe.db.count("Item Group", {"name": name}), 1)
+
+    def test_item_groups_are_not_imported_or_exported_as_fixtures(self):
+        from pathlib import Path
+        from fleet.hooks import fixtures
+
+        self.assertFalse(any(row.get("dt") == "Item Group" for row in fixtures if isinstance(row, dict)))
+        for path in Path(frappe.get_app_path("fleet", "fixtures")).glob("*.json"):
+            records = frappe.get_file_json(str(path))
+            if isinstance(records, list):
+                self.assertFalse(any(row.get("doctype") == "Item Group" for row in records if isinstance(row, dict)))
 
     def test_preserved_pricing_rules_are_scoped_to_expected_groups_and_company(self):
         rules = frappe.get_file_json(frappe.get_app_path("fleet", "fixtures", "pricing_rule.json"))

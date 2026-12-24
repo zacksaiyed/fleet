@@ -439,7 +439,6 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
-    {"dt": "Item Group", "filters": [["name", "in", ["All Item Groups", "GPS Device", "Fuel Sensor", "SIM", "Temperature", "DASHCAM"]]]},
     {"dt": "Pricing Rule", "filters": [["name", "in", ["PRLE-0001", "PRLE-0002", "PRLE-0003", "PRLE-0004"]]]},
     {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Notification", "filters": [
