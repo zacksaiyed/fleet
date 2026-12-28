@@ -73,7 +73,7 @@ class TestSimVehicleActivity(FrappeTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "not installed"):
             validate_sim_activity(self.vehicle, self.sim, "2026-01-20")
 
-    def test_import_accepts_sim_and_rejects_gps(self):
+    def test_import_accepts_sim_and_maps_gps_to_sim(self):
         importer = frappe.get_doc({"doctype": "Vehicle Activities", "customer": self.customer})
         field_map = {"vehicle": "vehicle", "item": "item", "last_activity_date": "last activity date"}
         row = {"vehicle": self.vehicle, "item": self.sim, "last activity date": "2026-01-15"}
@@ -81,7 +81,9 @@ class TestSimVehicleActivity(FrappeTestCase):
         self.assertFalse(result.get("error"), result)
         self.assertEqual(result["activity"]["item"], self.sim)
         row["item"] = self.gps
-        self.assertIn("SIM items", importer._validate_activity_row(row, field_map, 2)["error"])
+        result = importer._validate_activity_row(row, field_map, 2)
+        self.assertFalse(result.get("error"), result)
+        self.assertEqual(result["activity"]["item"], self.sim)
 
     def test_sim_activity_is_used_for_gps_subscription(self):
         self.make_activity(self.sim).insert(ignore_permissions=True)

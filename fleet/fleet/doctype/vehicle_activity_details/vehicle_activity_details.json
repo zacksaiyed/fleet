@@ -10,6 +10,7 @@
   "customer_name",
   "vehicle",
   "last_activity_date",
+  "gps_item",
   "item",
   "classification",
   "vehicle_activity"
@@ -43,10 +44,17 @@
    "label": "Last Activity Date"
   },
   {
+   "fieldname": "gps_item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "GPS Item",
+   "options": "Item"
+  },
+  {
    "fieldname": "item",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "SIM Item",
+   "label": "Signal SIM Item",
    "options": "Item"
   },
   {

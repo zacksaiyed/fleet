@@ -3,6 +3,10 @@
 
 frappe.ui.form.on("Vehicle Activity Details", {
 	setup(frm) {
+		frm.set_query("gps_item", () => ({
+			query: "fleet.fleet.doctype.vehicle_activity_details.vehicle_activity_details.get_vehicle_items",
+			filters: { vehicle: frm.doc.vehicle, customer: frm.doc.customer, item_type: "GPS Device" },
+		}));
 		frm.set_query("vehicle", () => ({
 			filters: frm.doc.customer
 				? { custom_customer: frm.doc.customer }
@@ -27,6 +31,7 @@ frappe.ui.form.on("Vehicle Activity Details", {
 	},
 
 	vehicle(frm) {
+		frm.set_value("gps_item", null);
 		frm.set_value("classification", "");
 		if (frm.doc.item) {
 			frm.set_value("item", null);

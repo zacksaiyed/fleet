@@ -1,0 +1,20 @@
+{
+ "doctype": "Print Format",
+ "name": "Track and Trace Proforma",
+ "doc_type": "Sales Order",
+ "module": "Fleet",
+ "standard": "Yes",
+ "custom_format": 1,
+ "print_format_type": "Jinja",
+ "disabled": 0,
+ "html": "{% include \"fleet/templates/print_formats/track_and_trace_proforma.html\" %}",
+ "print_format_builder": 0,
+ "print_format_builder_beta": 0,
+ "raw_printing": 0,
+ "font_size": 10,
+ "margin_top": 10,
+ "margin_bottom": 10,
+ "margin_left": 10,
+ "margin_right": 10,
+ "show_section_headings": 0
+}

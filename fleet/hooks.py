@@ -110,6 +110,10 @@ home_page = "login"
 # ----------
 
 # add methods and filters to jinja environment
+jinja = {
+    "methods": ["fleet.printing.account_summary.get_customer_account_summary"],
+}
+
 # jinja = {
 # 	"methods": "fleet.utils.jinja_methods",
 # 	"filters": "fleet.utils.jinja_filters"
@@ -291,6 +295,12 @@ doc_events = {
         ]
     },
     "Sales Invoice": {
+        "onload": "fleet.api.invoice_installation_details.ensure_installation_details",
+        "before_validate": [
+            "fleet.api.sales_order_payments.apply_customer_subscription_rates",
+            "fleet.api.sales_order_payments.enable_order_advance_allocation",
+            "fleet.api.invoice_installation_details.ensure_installation_details",
+        ],
         "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
         "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",

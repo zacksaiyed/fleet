@@ -107,6 +107,14 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
         self.assertFalse(any(row.get("custom_is_installation") for row in rows))
         self.assertTrue(any(row.get("custom_is_subscription") for row in rows))
 
+    def test_month_labels_follow_each_charge_billing_date(self):
+        order = self.order(3)
+        for row in order.items:
+            row.custom_billing_month_label = "Wrong month"
+        validate_order(order)
+        for row in order.items:
+            self.assertEqual(row.custom_billing_month_label, getdate(row.custom_billing_month).strftime("%B %Y"))
+
     def test_changed_period_requires_refetch(self):
         order = self.order()
         order.custom_advance_months = 6
@@ -137,6 +145,32 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
         check_invoice_overlap(invoice)
         invoice.remove(invoice.items[-1])
         with self.assertRaisesRegex(frappe.ValidationError, "all advance Sales Order rows"):
+            prepare_invoice(invoice)
+
+    def test_monthly_invoice_links_one_matching_row_without_copying_full_advance_period(self):
+        order = self.order(3)
+        order.name = self.key + "-MONTHLY-ORDER"
+        order.docstatus = 1
+        order.db_insert()
+        for row in order.items:
+            row.parent = order.name
+            row.db_insert()
+        source = next(row for row in order.items if row.custom_is_subscription)
+        values = source.as_dict()
+        values.update(doctype="Sales Invoice Item", sales_order=order.name, so_detail=source.name)
+        for field in ("name", "parent", "parenttype", "parentfield"):
+            values.pop(field, None)
+        invoice = frappe.get_doc({"doctype": "Sales Invoice", "customer": order.customer,
+            "company": order.company, "currency": order.currency, "custom_is_advance_payment": 0,
+            "custom_billing_start_date": "2026-01-01", "custom_billing_end_date": "2026-01-31",
+            "items": [values]})
+        prepare_invoice(invoice)
+        self.assertEqual(invoice.custom_billing_end_date, "2026-01-31")
+        self.assertFalse(invoice.custom_is_advance_payment)
+        invoice.items[0].rate += 1
+        prepare_invoice(invoice)
+        invoice.items[0].qty += 1
+        with self.assertRaisesRegex(frappe.ValidationError, "Monthly invoice charges"):
             prepare_invoice(invoice)
 
     def test_short_advance_duplicate_period_is_blocked(self):

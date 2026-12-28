@@ -286,6 +286,10 @@ def get_invoice_rate_code_price(invoice: str, item: str, rate_code: str) -> Dict
     row = next((entry for entry in doc.items if entry.name == item), None)
     if not row or not row.get("custom_is_subscription"):
         frappe.throw(_("Select a subscription item from this invoice."))
+    return {"rate": get_customer_subscription_price(doc, row, rate_code)}
+
+
+def get_customer_subscription_price(doc, row, rate_code):
     customer = frappe.get_doc("Customer", doc.customer)
     customer.check_permission("read")
     start = getdate(row.get("custom_billing_month") or doc.get("custom_billing_start_date") or doc.posting_date)
@@ -305,7 +309,7 @@ def get_invoice_rate_code_price(invoice: str, item: str, rate_code: str) -> Dict
         if exchange_rate <= 0:
             frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
         rate = rate * exchange_rate if mode == "USD" else rate / exchange_rate
-    return {"rate": rate}
+    return rate
 
 
 
@@ -1200,6 +1204,7 @@ def _build_subscription_invoice_item(
             removal_date if removal_date else month_end,
             invoice_end_date,
         )
+        period_start, period_end = start_billing_date, end_billing_date
 
         if start_billing_date > end_billing_date:
             charge_subscription = False
@@ -1237,6 +1242,8 @@ def _build_subscription_invoice_item(
         "item_code": item,
         "qty": 1,
         "custom_is_subscription": 1,
+        "custom_service_from": period_start,
+        "custom_service_to": period_end,
         "custom_is_removed": item_is_removed_flag,
         "custom_vehicle": vehicle.name,
         "custom_registration_number": vehicle_doc.get("custom_cleaned_licence_plate_number") or vehicle.name,
@@ -1608,7 +1615,7 @@ def _build_fleet_json_structures(inv: Any, invoice_start_date: Any) -> None:
                 v_item_dates = frappe.db.get_all(
                     "Vehicle Item",
                     filters={"parent": v_name, "item": item_code},
-                    fields=["date"],
+                    fields=["date_of_installation", "date"],
                     order_by="date asc",
                     limit=1,
                 )
@@ -1616,12 +1623,12 @@ def _build_fleet_json_structures(inv: Any, invoice_start_date: Any) -> None:
                     v_item_dates = frappe.db.get_all(
                         "Vehicle Item",
                         filters={"parent": v_name, "status": "Installed"},
-                        fields=["date"],
+                        fields=["date_of_installation", "date"],
                         order_by="date asc",
                         limit=1,
                     )
-                if v_item_dates and v_item_dates[0].date:
-                    v_inst_date = str(v_item_dates[0].date)
+                if v_item_dates and (v_item_dates[0].date_of_installation or v_item_dates[0].date):
+                    v_inst_date = str(v_item_dates[0].date_of_installation or v_item_dates[0].date)
                 else:
                     v_log = frappe.db.get_all(
                         "GPS Installation Status Log",
@@ -1813,6 +1820,9 @@ def _create_sales_invoice_from_group(
     for item_data in group["items"]:
         inv.append("items", item_data)
 
+    from fleet.api.sales_order_payments import link_generated_invoice_orders
+
+    link_generated_invoice_orders(inv)
     inv.set_missing_values()
 
     c_name = company_name or inv.company

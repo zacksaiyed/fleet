@@ -1,0 +1,705 @@
+{% set company = frappe.get_doc('Company', doc.company) %}
+{% set address_name = doc.company_address or frappe.db.get_value('Dynamic Link', {'parenttype': 'Address', 'link_doctype': 'Company', 'link_name': doc.company}, 'parent') %}
+{% set address = frappe.get_doc('Address', address_name) if address_name else None %}
+{% set customer_tax_id = doc.tax_id or frappe.db.get_value('Customer', doc.customer, 'tax_id') %}
+{% set bank_filters = {'company': doc.company, 'is_company_account': 1, 'disabled': 0} %}
+{% set bank_fields = ['account_name', 'bank', 'bank_account_no', 'branch_code', 'iban'] %}
+{% set bank = None %}
+{% if company.default_bank_account %}
+    {% set _ = bank_filters.update({'account': company.default_bank_account}) %}
+    {% set bank = frappe.db.get_value('Bank Account', bank_filters, bank_fields, as_dict=True) %}
+    {% set _ = bank_filters.pop('account') %}
+{% endif %}
+{% if not bank %}
+    {% set _ = bank_filters.update({'is_default': 1}) %}
+    {% set bank = frappe.db.get_value('Bank Account', bank_filters, bank_fields, as_dict=True) %}
+{% endif %}
+{% set bank = bank or {} %}
+{% if bank.get('bank') %}
+    {% set _ = bank.update({'swift': frappe.db.get_value('Bank', bank.bank, 'swift_number')}) %}
+{% endif %}
+{% set account = get_customer_account_summary(doc.name) %}
+{% set foreign_currency = doc.currency != company.default_currency %}
+{% set final_total = doc.rounded_total or doc.grand_total %}
+{% set final_base_total = doc.base_rounded_total or doc.base_grand_total %}
+{% set has_sdc = doc.get('custom_receipt_number') or doc.get('custom_sdc_id') or doc.get('custom_receipt_signature') %}
+{% set kind = namespace(local=false, cb=false) %}
+{% set cb_rows = json.loads(doc.get('custom_cb_fleet_data_json') or '[]') %}
+{% set cb_vehicles = [] %}
+{% for row in cb_rows %}
+    {% set _ = cb_vehicles.append(row.get('registration_number') or row.get('vehicle_no') or '') %}
+{% endfor %}
+{% for item in doc.items %}
+    {% set vehicle = item.get('custom_registration_number') or item.get('custom_vehicle') or '' %}
+    {% if '-CB' in vehicle or (vehicle and vehicle in cb_vehicles) %}
+        {% set kind.cb = true %}
+    {% else %}
+        {% set kind.local = true %}
+    {% endif %}
+{% endfor %}
+{% macro money(value, currency=doc.currency) -%}
+    {{ frappe.utils.fmt_money(value or 0, currency=currency) }}
+{%- endmacro %}
+<style>
+@page { size: A4; margin: 12mm 10mm 25mm; }
+.action-banner.print-hide { display: none !important; }
+.print-format { margin-top: 12mm; margin-right: 10mm; margin-bottom: 25mm; margin-left: 10mm; padding: 0 !important; font-family: Arial, sans-serif; font-size: 10px; color: #171717; }
+.tt-invoice { border-bottom: 0; padding: 0 0 10px; font-size: 10px; line-height: 1.3; }
+.tt-invoice * { box-sizing: border-box; -webkit-print-color-adjust: exact; }
+.tt-invoice .tt-section { page-break-inside: avoid !important; break-inside: avoid-page !important; }
+.tt-invoice .bank-panel, .tt-invoice .sdc-panel, .tt-invoice tr { page-break-inside: avoid; break-inside: avoid-page; }
+.tt-invoice table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
+.tt-invoice td, .tt-invoice th { padding: 0; vertical-align: top !important; color: #171717; }
+.tt-invoice .masthead { margin-bottom: 15px; }
+.masthead .brand-cell { width: 30%; }
+.masthead .title-cell { width: 35%; text-align: center; }
+.masthead .invoice-meta { width: 35%; border-left: 6px solid #ffd500; padding-left: 12px; }
+.tt-invoice .brand-logo { max-width: 145px; max-height: 65px; }
+.tt-invoice .default-logo { display: block; width: 145px; height: 76px; }
+.tt-invoice h1 { font-size: 29px; font-weight: 800; margin: 0; line-height: 1.05; color: #111; }
+.tt-invoice .invoice-kind { font-size: 15px; font-weight: bold; margin-top: 4px; }
+.tt-invoice .invoice-meta-table td { padding: 0 0 5px; font-size: 10px; }
+.tt-invoice .invoice-meta-table .meta-label { white-space: nowrap; }
+.tt-invoice .invoice-meta-table .meta-value { overflow-wrap: break-word; word-wrap: break-word; word-break: break-word; }
+.tt-invoice .parties { margin-bottom: 16px; }
+.parties .seller { width: 32%; padding: 0 13px 0 0; }
+.parties .buyer { width: 33%; border-left: 1px solid #aaa; padding: 0 13px; }
+.parties .account-cell { width: 35%; padding-left: 8px; }
+.tt-invoice .company-name { font-size: 13px; font-weight: bold; margin: 0 0 5px; }
+.tt-invoice .party-name { font-size: 11px; font-weight: bold; margin: 4px 0; }
+.tt-invoice .party-line { margin: 0 0 3px; font-size: 10px; overflow-wrap: break-word; }
+.tt-invoice .tag { display: inline-block; background: #fff0a4; padding: 1px 5px; font-weight: bold; }
+.tt-invoice .account-summary th { background: #414141; color: white; padding: 5px 7px; text-align: left; font-size: 11px; }
+.tt-invoice .account-summary td { padding: 4px 7px; border: 1px solid #aaa; font-size: 10px; }
+.tt-invoice .account-summary .value { width: 43%; text-align: right; white-space: nowrap; }
+.tt-invoice .account-summary .outstanding td { background: #fff0a4; font-weight: bold; }
+.tt-invoice .items { margin-bottom: 9px; }
+.tt-invoice .items thead { display: table-header-group; }
+.tt-invoice .items tr { page-break-inside: avoid; }
+.tt-invoice .items th { background: #414141; color: white; border: 1px solid #555; border-bottom: 2px solid #ffd500; padding: 6px 5px; text-align: center; font-size: 10px; }
+.tt-invoice .items td { border: 1px solid #999; padding: 6px; font-size: 10px; }
+.tt-invoice .items .serial { width: 5%; text-align: center; }
+.tt-invoice .items .description { width: 39%; text-align: left; overflow-wrap: break-word; }
+.tt-invoice .items .quantity { width: 10%; text-align: center; }
+.tt-invoice .items .number { width: 15.33%; text-align: right; white-space: nowrap; }
+.tt-invoice .items.same-currency .description { width: 49%; }
+.tt-invoice .items.same-currency .number { width: 18%; }
+.tt-invoice .description p { margin: 0; }
+.tt-invoice .items .subtotal td { background: #fff0a4; font-weight: bold; }
+.tt-invoice .closing { page-break-inside: avoid; }
+.tt-invoice .notes { width: 45%; padding-right: 16px; font-size: 10px; }
+.tt-invoice .notes p { margin: 0 0 6px; }
+.tt-invoice .totals-cell { width: 55%; }
+.tt-invoice .totals td { border: 1px solid #888; padding: 5px 6px; font-size: 10px; }
+.tt-invoice .totals th { border: 1px solid #888; background: #f8f8f8; color: #171717; padding: 5px 6px; font-size: 10px; text-align: center; }
+.tt-invoice .totals .category { width: 35%; }
+.tt-invoice .totals .tax-rate { width: 15%; text-align: center; }
+.tt-invoice .totals .number { text-align: right; white-space: nowrap; }
+.tt-invoice .totals .grand td { background: #fff0a4; font-weight: bold; font-size: 11px; }
+.tt-invoice .compliance { margin-top: 18px; page-break-inside: avoid; }
+.tt-invoice .compliance .compliance-spacer { width: 45%; }
+.tt-invoice .compliance .sdc-panel { width: 55%; height: 65mm; text-align: center; }
+.tt-invoice .bank-panel { border: 1px solid #888; padding: 9px; margin-top: 10px; }
+.tt-invoice .sdc-panel .details td { text-align: center; padding: 2px 0; }
+.tt-invoice .section-label { background: #ffdf00; font-size: 10px; font-weight: bold; display: inline-block; width: auto; white-space: nowrap; padding: 2px 6px; margin-bottom: 5px; }
+.tt-invoice .details td { padding: 2px 0; font-size: 9px; overflow-wrap: anywhere; word-wrap: break-word; }
+.tt-invoice .details .key { width: 37%; }
+.tt-invoice .qr { width: 100px; height: 100px; object-fit: contain; margin-top: 12px; }
+.tt-invoice .qr-caption { margin: 3px 0 10px; font-size: 8px; }
+.tt-invoice-footer { page-break-inside: avoid; break-inside: avoid-page; margin-top: 20px; }
+.tt-page-footer { width: 100%; border-top: 1px solid #777; border-bottom: 3px solid #ffd500; padding: 6px 0; color: #171717; font: 9px/1.3 Arial, sans-serif; }
+.tt-page-footer table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.tt-page-footer td { padding: 0; vertical-align: bottom; }
+.tt-page-footer .declaration { width: 65%; padding-right: 25px; }
+.tt-page-footer .footer-company { font-weight: bold; text-align: right; margin-bottom: 18px; }
+.tt-page-footer .signature { text-align: center; padding-top: 5px; }
+.tt-invoice .draft { color: #555; font-size: 10px; margin-top: 5px; }
+@media print { .print-format { width: auto !important; margin: 0 !important; } }
+</style>
+<div class="tt-invoice">
+    <div class="tt-section tt-header-section">
+    <table class="masthead"><tr>
+        <td class="brand-cell">
+            {% if company.company_logo %}
+                <img class="brand-logo" src="{{ company.company_logo | e }}" alt="{{ doc.company | e }}">
+            {% else %}
+                <svg class="default-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 126" role="img" aria-label="Track and Trace logo">
+                    <rect x="4" y="4" width="232" height="96" rx="12" fill="#ffe500" stroke="#222" stroke-width="1.3"/>
+                    <path d="M80 100 C136 81 140 75 112 62 C87 48 108 27 158 16 L218 4 L236 4 C185 19 144 28 137 42 C127 55 155 65 155 76 C155 86 143 94 134 100 Z" fill="#171717"/>
+                    <path d="M107 98 C165 74 109 68 123 49 C133 30 172 18 225 5" fill="none" stroke="#ffe500" stroke-width="2" stroke-dasharray="7 5"/>
+                    <text x="15" y="63" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#111">Track</text>
+                    <text x="155" y="63" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#111">Trace</text>
+                    <text x="122" y="55" font-family="Arial, sans-serif" font-size="17" font-weight="bold" fill="white">&amp;</text>
+                    <text x="120" y="119" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-style="italic" fill="#333">Fleet and Asset Management</text>
+                </svg>
+            {% endif %}
+        </td>
+        <td class="title-cell">
+            <h1>{{ 'CREDIT NOTE' if doc.is_return else 'TAX INVOICE' }}</h1>
+            <div class="invoice-kind">({{ 'Local and CB' if kind.local and kind.cb else ('CB' if kind.cb else 'Local') }})</div>
+            {% if doc.docstatus != 1 %}<div class="draft">{{ 'CANCELLED' if doc.docstatus == 2 else 'DRAFT' }}</div>{% endif %}
+        </td>
+        <td class="invoice-meta">
+            <table class="invoice-meta-table">
+                <colgroup><col style="width: 80px"><col style="width: 8px"><col></colgroup>
+                <tbody>
+                    {% if doc.get('custom_receipt_number') %}
+                    <tr class="zra-invoice-number"><td class="meta-label">ZRA Invoice No</td><td>:</td><td class="meta-value"><strong>{{ doc.custom_receipt_number }}</strong></td></tr>
+                    {% endif %}
+                    <tr><td class="meta-label">Invoice No</td><td>:</td><td class="meta-value"><strong>{{ doc.name }}</strong></td></tr>
+                    <tr><td class="meta-label">Invoice Date</td><td>:</td><td class="meta-value"><strong>{{ frappe.utils.formatdate(doc.posting_date) }}</strong></td></tr>
+                    {% if doc.po_no %}<tr><td class="meta-label">PO No</td><td>:</td><td class="meta-value">{{ doc.po_no }}</td></tr>{% endif %}
+                </tbody>
+            </table>
+        </td>
+    </tr></table>
+    <table class="parties"><tr>
+        <td class="seller">
+            <div class="company-name">{{ doc.company }}</div>
+            {% if address %}
+                <div class="party-line">{{ address.address_line1 }}{% if address.address_line2 %}, {{ address.address_line2 }}{% endif %}<br>{{ address.city }}{% if address.pincode %}, {{ address.pincode }}{% endif %}{% if address.country %}, {{ address.country }}{% endif %}</div>
+            {% endif %}
+            {% if company.phone_no %}<div class="party-line">Phone: {{ company.phone_no }}</div>{% endif %}
+            {% if company.email %}<div class="party-line">{{ company.email }}</div>{% endif %}
+            {% if company.tax_id %}<div class="party-line">TPIN: {{ company.tax_id }}</div>{% endif %}
+        </td>
+        <td class="buyer">
+            <span class="tag">Bill To:</span>
+            <div class="party-name">{{ doc.customer_name or doc.customer }}</div>
+            {% if doc.address_display %}<div class="party-line">{{ doc.address_display }}</div>{% endif %}
+            {% if customer_tax_id %}<div class="party-line">TPIN: {{ customer_tax_id }}</div>{% endif %}
+        </td>
+        <td class="account-cell">
+            {% if account %}
+            <table class="account-summary">
+                <colgroup><col style="width: 57%"><col style="width: 43%"></colgroup>
+                <thead><tr><th colspan="2">Account Summary — {{ account.currency }}</th></tr></thead>
+                <tbody>
+                    {% for label, field in [('Previous Balance', 'invoiced'), ('Payment', 'paid'), ('Advance / Adjustment', 'adjustment'), ('Total Outstanding', 'outstanding')] %}
+                    <tr{% if field == 'outstanding' %} class="outstanding"{% endif %}>
+                        <td>{{ label }}</td><td class="value">{{ money(account[field], account.currency) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </td>
+    </tr></table>
+    </div>
+    <table class="items{% if not foreign_currency %} same-currency{% endif %}">
+        <thead><tr>
+            <th class="serial">Sl No</th><th class="description">Description of Goods</th>
+            <th class="quantity">Quantity</th><th class="number">Rate ({{ doc.currency }})</th>
+            <th class="number">Amount ({{ doc.currency }})</th>
+            {% if foreign_currency %}<th class="number">Amount ({{ company.default_currency }})</th>{% endif %}
+        </tr></thead>
+        <tbody>
+            {% for item in doc.items %}
+            <tr>
+                <td class="serial">{{ loop.index }}</td>
+                <td class="description">
+                    {% if item.item_name %}<strong>{{ item.item_name }}</strong>{% endif %}
+                    {% if item.description %}<div>{{ item.description }}</div>{% elif not item.item_name %}{{ item.item_code or '' }}{% endif %}
+                </td>
+                <td class="quantity">{{ item.get_formatted('qty', doc) }} {{ item.uom or '' }}</td>
+                <td class="number">{{ item.get_formatted('net_rate', doc) }}</td>
+                <td class="number"><strong>{{ item.get_formatted('net_amount', doc) }}</strong></td>
+                {% if foreign_currency %}<td class="number">{{ money(item.base_net_amount, company.default_currency) }}</td>{% endif %}
+            </tr>
+            {% endfor %}
+            <tr class="subtotal">
+                <td colspan="2">Total</td><td class="quantity">{{ doc.get_formatted('total_qty') }}</td><td></td>
+                <td class="number">{{ doc.get_formatted('net_total') }}</td>
+                {% if foreign_currency %}<td class="number">{{ doc.get_formatted('base_net_total') }}</td>{% endif %}
+            </tr>
+        </tbody>
+    </table>
+    <div class="tt-section tt-closing-section">
+    <table class="closing"><tr>
+        <td class="notes">
+            <p><strong>Amount in words:</strong><br><em><strong>{{ frappe.utils.money_in_words(final_total, doc.currency) }}</strong></em></p>
+            {% if doc.remarks %}<p><strong>Remarks:</strong> {{ doc.remarks }}</p>{% endif %}
+            <div class="bank-panel">
+                <span class="section-label">BANK INFORMATION</span>
+                <table class="details">
+                    {% for label, field in [('Bank', 'bank'), ('Branch', 'branch_code'), ('Account Name', 'account_name'), ('Account Number', 'bank_account_no'), ('SWIFT', 'swift')] %}
+                    <tr><td class="key">{{ label }}:</td><td>{{ bank.get(field) or '' }}</td></tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </td>
+        <td class="totals-cell"><table class="totals">
+            <thead><tr>
+                <th class="category">Tax Category</th><th class="tax-rate">Rate (%)</th>
+                <th>Amount ({{ doc.currency }})</th>
+                {% if foreign_currency %}<th>Amount ({{ company.default_currency }})</th>{% endif %}
+            </tr></thead>
+            <tbody>
+                {% for tax in doc.taxes %}
+                <tr class="tax-category">
+                    <td>{{ tax.description or tax.account_head }}</td><td class="tax-rate">{{ "{:g}".format(tax.rate or 0) if tax.charge_type != 'Actual' else '—' }}</td>
+                    <td class="number">{{ tax.get_formatted('net_amount', doc) }}</td>
+                    {% if foreign_currency %}<td class="number">{{ tax.get_formatted('base_net_amount', doc) }}</td>{% endif %}
+                </tr>
+                {% endfor %}
+                <tr class="tax-subtotal"><td colspan="2"><strong>Sub-total</strong></td><td class="number"><strong>{{ doc.get_formatted('net_total') }}</strong></td>{% if foreign_currency %}<td class="number"><strong>{{ doc.get_formatted('base_net_total') }}</strong></td>{% endif %}</tr>
+                {% for tax in doc.taxes %}
+                <tr class="tax-value">
+                    <td colspan="2">{{ tax.description or tax.account_head }}</td>
+                    <td class="number">{{ money(tax.tax_amount_after_discount_amount) }}</td>
+                    {% if foreign_currency %}<td class="number">{{ money(tax.base_tax_amount_after_discount_amount, company.default_currency) }}</td>{% endif %}
+                </tr>
+                {% endfor %}
+                {% if doc.rounded_total and doc.rounding_adjustment %}
+                <tr><td colspan="2">Rounding Adjustment</td><td class="number">{{ money(doc.rounding_adjustment) }}</td>{% if foreign_currency %}<td class="number">{{ money(doc.base_rounding_adjustment, company.default_currency) }}</td>{% endif %}</tr>
+                {% endif %}
+                <tr class="grand"><td colspan="2">Total Amount</td><td class="number">{{ money(final_total) }}</td>{% if foreign_currency %}<td class="number">{{ money(final_base_total, company.default_currency) }}</td>{% endif %}</tr>
+            </tbody>
+        </table></td>
+    </tr></table>
+    <table class="compliance"><tr>
+        <td class="compliance-spacer"></td>
+        <td class="sdc-panel">
+            {% if has_sdc %}
+            <span class="section-label">SDC INFORMATION</span>
+            <table class="details">
+                {% for label, field in [('Date', 'custom_sale_date'), ('Created At', 'custom_created_at'), ('Invoice Number', 'custom_sale_no'), ('Smart Invoice Number', 'custom_receipt_number'), ('SDC ID', 'custom_sdc_id'), ('Invoice Type', 'custom_receipt_type_'), ('Internal Data', 'custom_internal_data'), ('Receipt Signature', 'custom_receipt_signature')] %}
+                {% if doc.get(field) %}<tr><td>{{ label }}: {{ doc.get(field) }}</td></tr>{% endif %}
+                {% endfor %}
+                <tr><td>Item Count: {{ doc.items | length }}</td></tr>
+            </table>
+            {% endif %}
+            {% if doc.get('custom_qr_code') %}<img class="qr" src="{{ doc.custom_qr_code | e }}" alt="ZRA receipt QR code"><div class="qr-caption">Powered by ZRA Smart Invoice</div>{% endif %}
+        </td>
+    </tr></table>
+    </div>
+</div>
+
+<div class="tt-invoice-footer">
+    <div class="tt-page-footer">
+        <table><tr>
+            <td class="declaration"><strong>Declaration:</strong><br>We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.</td>
+            <td><div class="footer-company">For {{ doc.company }}</div><div class="signature">Authorised Signatory</div></td>
+        </tr></table>
+    </div>
+</div>
+
+{% if json.loads(doc.get('custom_installation_data_json') or '[]') or json.loads(doc.get('custom_fleet_data_json') or '[]') or json.loads(doc.get('custom_cb_fleet_data_json') or '[]') %}
+{% set fmt_type = "Local and CB" %}
+{% set vat = namespace(rate=0.0) %}
+{% for tax in doc.taxes %}{% if tax.rate and 'vat' in (tax.description or tax.account_head or '')|lower %}{% set vat.rate = tax.rate|float %}{% endif %}{% endfor %}
+<style>
+.statement-page { display: block; page-break-before: always !important; break-before: page !important; clear: both; }
+.gps-stmt-wrapper { width: 100%; margin: 0; padding: 0; }
+.gps-stmt-header { width: 100%; text-align: center; margin-bottom: 5px; }
+.gps-company-info { width: 100%; text-align: center; }
+.gps-company-name { margin: 0; padding: 0; font-size: 18px; line-height: 1.2; font-weight: bold; text-align: center; }
+.gps-company-address { margin-top: 2px; font-size: 10px; line-height: 1.2; text-align: center; font-weight: bold; }
+.gps-logo-wrapper { width: 25%; text-align: right; }
+.gps-logo { max-width: 130px; max-height: 55px; width: auto; height: auto; object-fit: contain; }
+.gps-client-line { width: 100%; margin: 5px 0 7px 0; padding: 3px 0; font-size: 11px; text-align: center; }
+.gps-client-line b { font-weight: bold; }
+.gps-section-title { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 7px 0 3px 0; font-size: 10px; font-weight: bold; }
+.gps-section-title-left { text-align: left; }
+.gps-section-title-right { text-align: right; white-space: nowrap; }
+
+table.gps-stmt-table {
+    width: 100% !important; max-width: 100% !important; border-collapse: collapse !important; border-spacing: 0 !important; table-layout: fixed !important; margin: 0 0 10px 0; page-break-inside: auto;
+}
+table.gps-stmt-table thead { display: table-header-group; }
+table.gps-stmt-table tbody { width: 100%; }
+table.gps-stmt-table tr { page-break-inside: avoid; page-break-after: auto; }
+table.gps-stmt-table th, table.gps-stmt-table td { border: 1px solid #333 !important; padding: 2px 3px !important; text-align: center; vertical-align: middle !important; overflow-wrap: anywhere; word-break: break-word; }
+table.gps-stmt-table th { background-color: #414141 !important; color: #fff !important; border-bottom: 2px solid #ffd500 !important; font-weight: bold; font-size: 8px; line-height: 1.1; vertical-align: middle !important; text-align: center !important; }
+table.gps-stmt-table td { font-size: 8px; line-height: 1.1; }
+table.gps-stmt-table td.left { text-align: left; }
+
+table.gps-stmt-table th:nth-child(1), table.gps-stmt-table td:nth-child(1) { width: 4%; }
+table.gps-stmt-table th:nth-child(2), table.gps-stmt-table td:nth-child(2) { width: 10%; }
+table.gps-stmt-table th:nth-child(3), table.gps-stmt-table td:nth-child(3) { width: 10%; }
+table.gps-stmt-table th:nth-child(4), table.gps-stmt-table td:nth-child(4) { width: 8%; }
+table.gps-stmt-table th:nth-child(5), table.gps-stmt-table td:nth-child(5) { width: 7%; }
+
+table.gps-stmt-table tbody tr.gps-total-row td,
+table.gps-stmt-table tbody tr.gps-discount-row td,
+table.gps-stmt-table tbody tr.gps-lumpsum-row td,
+table.gps-stmt-table tbody tr.gps-vat-row td,
+table.gps-stmt-table tbody tr.gps-grandtotal-row td {
+    background-color: #fff0a4 !important;
+    font-weight: bold !important;
+    color: #000 !important;
+}
+
+.avoid-break { page-break-inside: avoid !important; }
+.no-print { display: none !important; }
+.action-banner.print-hide { display: none !important; }
+
+table.gps-installation-table th:nth-child(1), table.gps-installation-table td:nth-child(1) { width: 13%; }
+table.gps-installation-table th:nth-child(2), table.gps-installation-table td:nth-child(2) { width: 11%; }
+table.gps-installation-table th:nth-child(3), table.gps-installation-table td:nth-child(3) { width: 11%; }
+table.gps-installation-table th:nth-child(4), table.gps-installation-table td:nth-child(4) { width: 10%; }
+table.gps-installation-table th:nth-child(5), table.gps-installation-table td:nth-child(5) { width: 10%; }
+table.gps-installation-table th:nth-child(6), table.gps-installation-table td:nth-child(6) { width: 13%; }
+table.gps-installation-table th:nth-child(7), table.gps-installation-table td:nth-child(7) { width: 13%; }
+table.gps-installation-table th:nth-child(8), table.gps-installation-table td:nth-child(8) { width: 5%; }
+table.gps-installation-table th:nth-child(9), table.gps-installation-table td:nth-child(9) { width: 14%; }
+
+table.gps-summary-table { margin-top: 12px; }
+table.gps-summary-table th:nth-child(1) { width: 70%; text-align: center !important; }
+table.gps-summary-table th:nth-child(2) { width: 30%; text-align: center !important; }
+table.gps-summary-table td:nth-child(2) { text-align: right !important; white-space: nowrap; }
+table.gps-summary-table td.left { text-align: left !important; }
+table.gps-summary-table td.right { text-align: right !important; }
+
+tr.gps-discount-row td { background-color: #fff0a4 !important; font-weight: bold; }
+tr.gps-lumpsum-row td { background-color: #fff0a4 !important; font-weight: bold; color: #000 !important; }
+
+</style>
+<div class="statement-page">
+
+{% set summary = namespace(installation_total=0, subscription_total=0) %}
+
+{# PRE-COMPUTE INSTALLATION & SUBSCRIPTION TOTALS FROM INVOICE ITEMS #}
+{% for item in (doc.items or []) %}
+    {% set is_inst = (item.custom_is_installation or 0) | int %}
+    {% set is_sub = (item.custom_is_subscription or 0) | int %}
+    {% set decision = (item.custom_billing_decision or "") | string %}
+    {% set amt = (item.amount or (item.qty * item.rate) or 0) | float %}
+
+    {% if item.item_code != "LUMPSUM-SRV-01" and not item.custom_is_additional_charge %}
+        {% if is_inst == 1 or (is_sub == 0 and is_inst == 0) %}
+            {% set summary.installation_total = summary.installation_total + amt %}
+        {% elif is_sub == 1 and decision == "Chargeable" %}
+            {% set summary.subscription_total = summary.subscription_total + amt %}
+        {% endif %}
+    {% endif %}
+{% endfor %}
+
+{# MONTH RANGE & MONTH LIST #}
+{% set b_start = (doc.custom_billing_start_date or doc.custom_billing_from or doc.posting_date) %}
+{% set b_end = (doc.custom_billing_end_date or doc.custom_billing_to or doc.posting_date) %}
+{% set start_date = frappe.utils.getdate(b_start) %}
+{% set end_date = frappe.utils.getdate(b_end) %}
+{% set sy = start_date.year %}
+{% set sm = start_date.month %}
+{% set ey = end_date.year %}
+{% set em = end_date.month %}
+{% set month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] %}
+{% set total_months = ((ey - sy) * 12 + (em - sm) + 1) if ((ey > sy) or (ey == sy and em >= sm)) else 1 %}
+{% set months = [] %}
+{% for i in range(total_months if total_months < 12 else 12) %}
+    {% set abs_month_index = (sm - 1) + i %}
+    {% set yy = sy + (abs_month_index // 12) %}
+    {% set mm = (abs_month_index % 12) + 1 %}
+    {% set month_key = month_names[mm - 1].lower() ~ "_" ~ (yy|string)[-2:] %}
+    {% set month_label = month_names[mm - 1] ~ "-" ~ (yy|string)[-2:] %}
+    {% set _ = months.append({"key": month_key, "label": month_label}) %}
+{% endfor %}
+
+{% set inst_rows = json.loads(doc.custom_installation_data_json or "[]") %}
+{% set local_rows = json.loads(doc.custom_fleet_data_json or "[]") if (fmt_type == "Local" or fmt_type == "Local and CB") else [] %}
+{% set cb_rows = json.loads(doc.custom_cb_fleet_data_json or "[]") if (fmt_type == "CB" or fmt_type == "Local and CB") else [] %}
+{% set sub_rows = local_rows + cb_rows %}
+
+<div class="gps-stmt-wrapper">
+    <div class="gps-stmt-header" style="text-align: center;">
+        <div class="gps-company-info" style="width: 100%; text-align: center;">
+            <div class="gps-company-name" style="text-align: center;">{{ doc.company or "" }}</div>
+            <div class="gps-company-address" style="text-align: center;">GPS Tracking Statement</div>
+        </div>
+    </div>
+
+    <div class="gps-client-line" style="text-align: center;">
+        <b>Client Name:</b> {{ doc.customer_name or doc.customer }}
+    </div>
+
+    {# 1. INSTALLATION CHARGES TABLE #}
+    {% if inst_rows %}
+        <div class="gps-section-title">
+            <div class="gps-section-title-left">Installation Charges</div>
+        </div>
+
+        {% set veh_totals = {} %}
+        {% for r in inst_rows %}
+            {% set raw_veh = (r.custom_vehicle or r.vehicle or r.license_plate or r.registration_number or r.vehicle_no or "") | string %}
+            {% set v_doc = frappe.db.get_value("Vehicle", raw_veh, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) if raw_veh else None %}
+            {% if not v_doc and (r.license_plate or r.registration_number) %}
+                {% set v_doc = frappe.db.get_value("Vehicle", {"license_plate": (r.license_plate or r.registration_number)}, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) %}
+            {% endif %}
+            {% set plate = (v_doc.custom_cleaned_licence_plate_number or v_doc.name or r.license_plate or r.registration_number or r.vehicle_no or "") | string if v_doc else ((r.license_plate or r.registration_number or r.vehicle_no or "") | string) %}
+            {% set rate_val = (r.rate or r.installation_cost or 0) | float %}
+            {% if plate %}
+                {% set _ = veh_totals.update({plate: (veh_totals.get(plate) or 0) + rate_val}) %}
+            {% endif %}
+        {% endfor %}
+
+        <table class="gps-stmt-table gps-installation-table">
+            <thead>
+                <tr>
+                    <th>License Plate</th>
+                    <th>Item Type</th>
+                    <th>Code</th>
+                    <th>Brand</th>
+                    <th>Model</th>
+                    <th>Installation Charges</th>
+                    <th>Date of Installation</th>
+                    <th>Active</th>
+                    <th>Total Cost</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% set sr = namespace(val=0, total_rate=0, total_cost=0, seen_plates=[]) %}
+                {% for r in inst_rows %}
+                    {% set sr.val = sr.val + 1 %}
+                    {% set rate_val = (r.rate or r.installation_cost or 0) | float %}
+                    {% set sr.total_rate = sr.total_rate + rate_val %}
+                    {% set sr.total_cost = sr.total_cost + rate_val %}
+                    {% set code_val = (r.code or r.device_number or r.item_code or "") | string %}
+                    {% set model_val = r.model or (code_val and frappe.db.get_value("Item", code_val, "item_name")) or "-" %}
+                    {% set brand_val = r.brand or (code_val and frappe.db.get_value("Item", code_val, "brand")) or "-" %}
+                    {% set type_val = r.item_type or (code_val and frappe.db.get_value("Item", code_val, "item_group")) or "GPS Tracker" %}
+
+                    {% set raw_veh = (r.custom_vehicle or r.vehicle or r.license_plate or r.registration_number or r.vehicle_no or "") | string %}
+                    {% set v_doc = frappe.db.get_value("Vehicle", raw_veh, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) if raw_veh else None %}
+                    {% if not v_doc and (r.license_plate or r.registration_number) %}
+                        {% set v_doc = frappe.db.get_value("Vehicle", {"license_plate": (r.license_plate or r.registration_number)}, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) %}
+                    {% endif %}
+                    {% set plate = (v_doc.custom_cleaned_licence_plate_number or v_doc.name or r.license_plate or r.registration_number or r.vehicle_no or "") | string if v_doc else ((r.license_plate or r.registration_number or r.vehicle_no or "") | string) %}
+                    {% set is_first_for_plate = (plate and plate not in sr.seen_plates) %}
+                    {% if is_first_for_plate %}
+                        {% set _ = sr.seen_plates.append(plate) %}
+                    {% endif %}
+
+                    <tr>
+                        <td class="left">{{ plate if is_first_for_plate else "" }}</td>
+                        <td class="left">{{ type_val }}</td>
+                        <td class="left">{{ code_val or "-" }}</td>
+                        <td class="left">{{ brand_val }}</td>
+                        <td class="left">{{ model_val }}</td>
+                        <td>{{ frappe.utils.fmt_money(rate_val, currency=doc.currency) }}</td>
+                        {% set raw_inst_date = r.installation_date or r.date_of_installation or "" %}
+                        <td>{{ frappe.utils.formatdate(raw_inst_date) if raw_inst_date else "-" }}</td>
+                        <td>x</td>
+                        <td>
+                            {% if is_first_for_plate %}
+                                {% set veh_tot = veh_totals.get(plate, rate_val) %}
+                                {{ frappe.utils.fmt_money(veh_tot, currency=doc.currency) }}
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+
+                {# VAT ROW #}
+                {% set inst_vat_amt = sr.total_cost * (vat.rate / 100) %}
+                <tr class="gps-vat-row">
+                    <td colspan="8" style="text-align: right; font-weight: bold;">VAT {{ vat.rate|int if vat.rate == (vat.rate|int) else vat.rate }}%</td>
+                    <td style="font-weight: bold;">{{ frappe.utils.fmt_money(inst_vat_amt, currency=doc.currency) if inst_vat_amt > 0 else "-" }}</td>
+                </tr>
+
+                {# TOTAL INCLUSIVE VAT ROW #}
+                {% set inst_inc_tot = sr.total_cost + inst_vat_amt %}
+                <tr class="gps-grandtotal-row">
+                    <td colspan="8" style="text-align: right; font-weight: bold;">Total Inclusive VAT {{ vat.rate|int if vat.rate == (vat.rate|int) else vat.rate }}%</td>
+                    <td style="font-weight: bold;">{{ frappe.utils.fmt_money(inst_inc_tot, currency=doc.currency) if inst_inc_tot > 0 else "-" }}</td>
+                </tr>
+            </tbody>
+        </table>
+    {% endif %}
+
+    {# 2. SUBSCRIPTION CHARGES TABLES (LOCAL & CB) #}
+    {% macro render_subscription_table(section_title, rows) %}
+        {% if rows %}
+            <div class="gps-section-title" style="margin-top: 15px;">
+                <div class="gps-section-title-left">Subscription Charges for {{ section_title }}</div>
+            </div>
+
+            <table class="gps-stmt-table gps-subscription-table">
+                <thead>
+                    <tr>
+                        <th>Sr.<br>No.</th>
+                        <th>Unit Number</th>
+                        <th>Vehicle Registration Number</th>
+                        <th>Installation Date</th>
+                        {% for mo in months %}
+                            <th>{{ mo.label }}</th>
+                        {% endfor %}
+                        <th>Comments</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set ns = namespace(totals={}, amounts={}) %}
+                    {% for mo in months %}
+                        {% set _ = ns.totals.update({mo.key: 0}) %}
+                        {% set _ = ns.amounts.update({mo.key: 0}) %}
+                    {% endfor %}
+
+                    {% for row in rows %}
+                        {% set orig_reg_no = (row.registration_number or row.vehicle_no or "") | string %}
+                        {% set raw_veh = (row.vehicle_no or row.vehicle or row.registration_number or "") | string %}
+                        {% set v_doc = frappe.db.get_value("Vehicle", raw_veh, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) if raw_veh else None %}
+                        {% if not v_doc and row.registration_number %}
+                            {% set v_doc = frappe.db.get_value("Vehicle", {"license_plate": row.registration_number}, ["name", "custom_cleaned_licence_plate_number"], as_dict=True) %}
+                        {% endif %}
+                        {% set reg_no = (v_doc.custom_cleaned_licence_plate_number or v_doc.name or orig_reg_no) | string if v_doc else orig_reg_no %}
+                        {% set dev_code = (row.device_number or row.item_code or "") | string %}
+
+                        {# FIND VEHICLE SUBSCRIPTION RATE FROM INVOICE ITEMS #}
+                        {% set veh_sub_rate = namespace(amt=0) %}
+                        {% for item in (doc.items or []) %}
+                            {% set item_veh = (item.custom_registration_number or item.custom_vehicle or "") | string %}
+                            {% set is_sub = (item.custom_is_subscription or 0) | int %}
+                            {% if item_veh and (item_veh == reg_no or item_veh == orig_reg_no or item_veh == (row.vehicle_no|string) or (v_doc and (item_veh == (v_doc.name|string) or item_veh == (v_doc.custom_cleaned_licence_plate_number|string)))) and is_sub == 1 and item.item_code != "LUMPSUM-SRV-01" %}
+                                {% set veh_sub_rate.amt = (item.rate or item.custom_original_rate or 0) | float %}
+                            {% endif %}
+                        {% endfor %}
+                        {% if veh_sub_rate.amt == 0 %}
+                            {% for item in (doc.items or []) %}
+                                {% if (item.custom_is_subscription or 0) == 1 and veh_sub_rate.amt == 0 %}
+                                    {% set veh_sub_rate.amt = (item.rate or item.custom_original_rate or 0) | float %}
+                                {% endif %}
+                            {% endfor %}
+                        {% endif %}
+
+                        <tr>
+                            <td>{{ loop.index }}</td>
+                            <td class="left">{{ dev_code or "-" }}</td>
+                            <td class="left">{{ reg_no or "-" }}</td>
+                            {% set raw_sub_date = row.date_of_installation or "" %}
+                            <td>{{ frappe.utils.formatdate(raw_sub_date) if raw_sub_date else "-" }}</td>
+
+                            {% for mo in months %}
+                                {% set is_active = false %}
+                                {% set dec = row.get(mo.key ~ "_decision") %}
+                                {% set val = row.get(mo.key) %}
+                                {% if dec is not none and dec != "" %}
+                                    {% set is_active = (dec == "Chargeable") %}
+                                {% elif val is not none %}
+                                    {% set is_active = (val == 1 or val == "1" or val == true) %}
+                                {% endif %}
+
+                                {% set mo_rate = (row.get(mo.key ~ "_rate") or veh_sub_rate.amt or 0) | float %}
+
+                                <td>{{ "x" if is_active else "" }}</td>
+
+                                {% if is_active %}
+                                    {% set new_tot = ns.totals[mo.key] + 1 %}
+                                    {% set _ = ns.totals.update({mo.key: new_tot}) %}
+                                    {% set new_amt = ns.amounts[mo.key] + mo_rate %}
+                                    {% set _ = ns.amounts.update({mo.key: new_amt}) %}
+                                {% endif %}
+                            {% endfor %}
+
+                            <td class="left">{{ row.comments or "" }}</td>
+                        </tr>
+                    {% endfor %}
+
+                    {# TOTAL COUNT ROW #}
+                    <tr class="gps-total-row">
+                        <td colspan="4" style="text-align: right; font-weight: bold;">Total Count</td>
+                        {% for mo in months %}
+                            <td style="font-weight: bold;">{{ ns.totals[mo.key] }}</td>
+                        {% endfor %}
+                        <td></td>
+                    </tr>
+
+                    {# RATE ROW #}
+                    <tr class="gps-total-row">
+                        <td colspan="4" style="text-align: right; font-weight: bold;">Rate</td>
+                        {% for mo in months %}
+                            {% set avg_rate = (ns.amounts[mo.key] / ns.totals[mo.key]) if ns.totals[mo.key] > 0 else 0 %}
+                            <td style="font-weight: bold;">
+                                {{ frappe.utils.fmt_money(avg_rate, currency=doc.currency) if avg_rate > 0 else "-" }}
+                            </td>
+                        {% endfor %}
+                        <td></td>
+                    </tr>
+
+                    {# AMOUNT ROW #}
+                    {% set grand_sub_amt = namespace(val=0) %}
+                    <tr class="gps-total-row">
+                        <td colspan="4" style="text-align: right; font-weight: bold;">Amount</td>
+                        {% for mo in months %}
+                            {% set mo_amt = ns.amounts[mo.key] %}
+                            {% set grand_sub_amt.val = grand_sub_amt.val + mo_amt %}
+                            <td style="font-weight: bold;">
+                                {{ frappe.utils.fmt_money(mo_amt, currency=doc.currency) if mo_amt > 0 else "-" }}
+                            </td>
+                        {% endfor %}
+                        <td style="font-weight: bold;">{{ frappe.utils.fmt_money(grand_sub_amt.val, currency=doc.currency) if grand_sub_amt.val > 0 else "-" }}</td>
+                    </tr>
+
+                    {# VAT ROW #}
+                    {% set sub_vat_amt = grand_sub_amt.val * (vat.rate / 100) %}
+                    <tr class="gps-vat-row">
+                        <td colspan="{{ 4 + months|length }}" style="text-align: right; font-weight: bold;">
+                            VAT {{ vat.rate|int if vat.rate == (vat.rate|int) else vat.rate }}%
+                        </td>
+                        <td style="font-weight: bold;">
+                            {{ frappe.utils.fmt_money(sub_vat_amt, currency=doc.currency) if sub_vat_amt > 0 else "-" }}
+                        </td>
+                    </tr>
+
+                    {# TOTAL INCLUSIVE VAT ROW #}
+                    {% set sub_inc_tot = grand_sub_amt.val + sub_vat_amt %}
+                    <tr class="gps-grandtotal-row">
+                        <td colspan="{{ 4 + months|length }}" style="text-align: right; font-weight: bold;">
+                            Total Inclusive VAT {{ vat.rate|int if vat.rate == (vat.rate|int) else vat.rate }}%
+                        </td>
+                        <td style="font-weight: bold;">
+                            {{ frappe.utils.fmt_money(sub_inc_tot, currency=doc.currency) if sub_inc_tot > 0 else "-" }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        {% endif %}
+    {% endmacro %}
+
+    {% if fmt_type == "Local" or fmt_type == "Local and CB" %}
+        {{ render_subscription_table("Local", local_rows) }}
+    {% endif %}
+
+    {% if fmt_type == "CB" or fmt_type == "Local and CB" %}
+        {{ render_subscription_table("Cross Border (CB)", cb_rows) }}
+    {% endif %}
+</div>
+
+<div class="tt-overall-summary" style="page-break-inside: avoid; break-inside: avoid-page;">
+    <div class="gps-section-title"><div class="gps-section-title-left">Overall Summary</div></div>
+    {% set overall = namespace(installation=0, subscription=0, additional=0) %}
+    {% for item in doc.items %}
+        {% if item.get('custom_is_additional_charge') or item.item_code == 'LUMPSUM-SRV-01' %}
+            {% set overall.additional = overall.additional + (item.amount or 0) %}
+        {% elif item.get('custom_is_subscription') %}
+            {% set overall.subscription = overall.subscription + (item.amount or 0) %}
+        {% else %}
+            {% set overall.installation = overall.installation + (item.amount or 0) %}
+        {% endif %}
+    {% endfor %}
+    <table class="gps-stmt-table gps-summary-table">
+        <thead><tr><th>Description</th><th>Amount ({{ doc.currency }})</th></tr></thead>
+        <tbody>
+            <tr><td class="left">Installation Charges</td><td class="right">{{ money(overall.installation) }}</td></tr>
+            <tr><td class="left">Subscription Charges</td><td class="right">{{ money(overall.subscription) }}</td></tr>
+            {% if overall.additional %}<tr><td class="left">Additional Charges / Lumpsum</td><td class="right">{{ money(overall.additional) }}</td></tr>{% endif %}
+            <tr class="gps-total-row"><td class="right">Subtotal</td><td class="right">{{ doc.get_formatted('total') }}</td></tr>
+            {% if doc.discount_amount %}<tr class="gps-discount-row"><td class="right">Discount{% if doc.additional_discount_percentage %} ({{ doc.additional_discount_percentage }}%){% endif %}</td><td class="right">{{ money(-doc.discount_amount) }}</td></tr>{% endif %}
+            {% if doc.discount_amount or doc.net_total != doc.total %}<tr><td class="right">Net Total</td><td class="right">{{ doc.get_formatted('net_total') }}</td></tr>{% endif %}
+            {% for tax in doc.taxes %}
+            <tr class="gps-vat-row"><td class="right">{{ tax.description or tax.account_head }}{% if tax.rate %} {{ "{:g}".format(tax.rate) }}%{% endif %}</td><td class="right">{{ money(tax.tax_amount_after_discount_amount) }}</td></tr>
+            {% endfor %}
+            {% if doc.rounded_total and doc.rounding_adjustment %}<tr><td class="right">Rounding Adjustment</td><td class="right">{{ money(doc.rounding_adjustment) }}</td></tr>{% endif %}
+            <tr class="gps-grandtotal-row"><td class="right">Total</td><td class="right">{{ money(final_total) }}</td></tr>
+        </tbody>
+    </table>
+    {% if foreign_currency %}
+    <div style="text-align: right; font-size: 10px; margin-top: 6px;">
+        <strong>Conversion Rate:</strong> 1 {{ doc.currency }} = {{ doc.conversion_rate }} {{ company.default_currency }}<br>
+        <strong>Company Currency Total:</strong> {{ money(final_base_total, company.default_currency) }}
+    </div>
+    {% endif %}
+</div>
+
+
+</div>
+
+{% endif %}

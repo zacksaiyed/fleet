@@ -11,8 +11,9 @@ from frappe.utils import flt, getdate
 from fleet.api.sim_activity import get_sim_classifications
 
 
-VEHICLE_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "Item", "Classification", "Installed On", "Last Activity Date"]
+VEHICLE_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "GPS Item", "Classification", "Installed On", "Last Activity Date"]
 ACTIVITY_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "SIM Item", "Last Activity Date", "Activity Detail ID", "Activity Import ID", "Classification", "Local Last Activity Date", "CB Last Activity Date"]
+ERROR_HEADERS = VEHICLE_HEADERS + ["Missing Details"]
 BILLING_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "Subscription Item", "Billing Month", "Invoice", "Posting Date", "Currency", "Subscription Charge", "Payment Status (Invoice)", "Invoice Total", "Invoice Outstanding", "Classification"]
 
 
@@ -20,7 +21,9 @@ BILLING_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "Subscription Item
 @handle_api_errors
 def get_report(from_date: str | None = None, to_date: str | None = None, customer: str | None = None) -> dict:
     vehicles, billing, activities = _collect_rows(from_date, to_date, customer)
+    _valid, errors = _split_vehicle_rows(vehicles)
     return {
+        "error_headers": ERROR_HEADERS, "errors": errors, "error_count": len(errors),
         "vehicle_headers": VEHICLE_HEADERS, "billing_headers": BILLING_HEADERS,
         "vehicles": vehicles, "billing": billing,
         "vehicle_count": len(vehicles), "billing_count": len(billing),
@@ -32,24 +35,52 @@ def get_report(from_date: str | None = None, to_date: str | None = None, custome
 @handle_api_errors
 def download_report(from_date: str | None = None, to_date: str | None = None, customer: str | None = None) -> None:
     from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.utils import get_column_letter
 
     vehicles, billing, _activities = _collect_rows(from_date, to_date, customer)
+    vehicles, errors = _split_vehicle_rows(vehicles)
     workbook = Workbook(write_only=True)
     for title, headers, rows in (
-        ("Vehicles and SIM", VEHICLE_HEADERS, vehicles),
+        ("Vehicles and GPS", VEHICLE_HEADERS, vehicles),
         ("Monthly Subscription", BILLING_HEADERS, billing),
+        ("Errors", ERROR_HEADERS, errors),
     ):
         sheet = workbook.create_sheet(title)
+        sheet.freeze_panes = "A2"
+        for index, header in enumerate(headers, 1):
+            width = 52 if header == "Missing Details" else (32 if header == "Customer Name" else 23)
+            sheet.column_dimensions[get_column_letter(index)].width = width
         sheet.append(headers)
         for row in rows:
-            if title == "Vehicles and SIM":
-                row = [*row[:-1], None]
-            sheet.append([_excel_value(value) for value in row])
+            if title in ("Vehicles and GPS", "Errors"):
+                # This column is an input for the next activity import.
+                row = list(row)
+                row[6] = None
+            cells = []
+            for value in row:
+                cell = WriteOnlyCell(sheet, value=_excel_value(value))
+                if hasattr(value, "strftime"):
+                    cell.number_format = "yyyy-mm-dd"
+                cells.append(cell)
+            sheet.append(cells)
     output = BytesIO()
     workbook.save(output)
-    frappe.response.filename = "Vehicle-SIM-Subscription-Report.xlsx"
+    frappe.response.filename = "Vehicle-GPS-Subscription-Report.xlsx"
     frappe.response.filecontent = output.getvalue()
     frappe.response.type = "binary"
+
+
+def _split_vehicle_rows(rows):
+    valid, errors = [], []
+    for row in rows:
+        missing = [label for index, label in ((3, "Installed GPS item"), (5, "GPS installation date"),
+                                              (6, "SIM activity date")) if not row[index]]
+        if missing:
+            errors.append([*row, "; ".join(missing)])
+        else:
+            valid.append(row)
+    return valid, errors
 
 
 def _collect_rows(from_date=None, to_date=None, customer=None):
@@ -84,7 +115,15 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
     sim_by_vehicle = {}
     for row in sim_rows:
         sim_by_vehicle.setdefault(row.parent, []).append(row)
-    activity_by_item = {}
+    gps_rows = _batch_rows(
+        "Vehicle Item", "parent", vehicle_names, ignore_permissions=True,
+        filters={"parenttype": "Vehicle", "parentfield": "custom_vehicle_item",
+                 "item_type": "GPS Device", "status": "Installed"},
+        fields=["parent", "item", "date_of_installation", "date"], order_by="idx asc",
+    )
+    gps_by_vehicle = {}
+    for row in gps_rows:
+        gps_by_vehicle.setdefault(row.parent, []).append(row)
     activity_by_class = {}
     activity_rows = _batch_rows(
         "Vehicle Activity Details", "vehicle", vehicle_names,
@@ -98,7 +137,6 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
         if row.customer != permitted_customers.get(row.vehicle):
             continue
         if row.last_activity_date:
-            activity_by_item.setdefault((row.vehicle, row.item), row.last_activity_date)
             classification = classes.get(row.item)
             if classification:
                 activity_by_class.setdefault((row.vehicle, classification), row.last_activity_date)
@@ -112,11 +150,15 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
     inventory = []
     for vehicle in vehicles:
         prefix = [vehicle.custom_customer, customer_names[vehicle.custom_customer], vehicle.name]
-        rows = sim_by_vehicle.get(vehicle.name)
+        rows = gps_by_vehicle.get(vehicle.name)
+        sim_classes = {classes.get(row.item) for row in sim_by_vehicle.get(vehicle.name, [])}
+        classification = " / ".join(kind for kind in ("Local", "CB") if kind in sim_classes)
+        activity_dates = [date for (name, _), date in activity_by_class.items() if name == vehicle.name]
+        last_activity = max(activity_dates, key=getdate) if activity_dates else None
         if not rows:
-            inventory.append(prefix + [None, None, None, None])
+            inventory.append(prefix + [None, classification or None, None, last_activity])
         for row in rows or []:
-            inventory.append(prefix + [row.item, classes.get(row.item, ""), row.date_of_installation or row.date, activity_by_item.get((vehicle.name, row.item))])
+            inventory.append(prefix + [row.item, classification, row.date_of_installation or row.date, last_activity])
     invoices = _batch_rows(
         "Sales Invoice", "customer", list(customer_names), filters=invoice_filters,
         fields=["name", "customer", "posting_date", "currency", "grand_total", "outstanding_amount", "is_return"],

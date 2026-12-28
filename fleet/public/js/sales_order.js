@@ -1,4 +1,12 @@
 frappe.ui.form.on("Sales Order", {
+	async before_save(frm) {
+		let setup, refresh;
+		do {
+			setup = frm.__fleet_advance_setup;
+			refresh = frm.__fleet_advance_refresh;
+			await Promise.all([setup, refresh]);
+		} while (setup !== frm.__fleet_advance_setup || refresh !== frm.__fleet_advance_refresh);
+	},
 	refresh(frm) {
 		update_get_vehicles_button(frm);
 	},
@@ -6,16 +14,23 @@ frappe.ui.form.on("Sales Order", {
 		update_get_vehicles_button(frm);
 		return populate_advance_defaults(frm);
 	},
-	async custom_is_advance_payment(frm) {
+	custom_is_advance_payment(frm) {
 		update_get_vehicles_button(frm);
-		return populate_advance_defaults(frm);
+		return prepare_advance_charges(frm, populate_advance_defaults);
 	},
-	custom_billing_start_date: update_advance_period,
-	async custom_advance_months(frm) {
-		await update_advance_period(frm);
-		return get_table_subscription_charges(frm);
+	custom_billing_start_date(frm) {
+		return prepare_advance_charges(frm, update_advance_period);
+	},
+	custom_advance_months(frm) {
+		return prepare_advance_charges(frm, update_advance_period);
 	},
 });
+
+function prepare_advance_charges(frm, update) {
+	const setup = Promise.resolve().then(() => update(frm)).then(() => get_table_subscription_charges(frm));
+	frm.__fleet_advance_setup = setup;
+	return setup;
+}
 
 async function populate_advance_defaults(frm) {
 	frm.__advance_defaults_run = (frm.__advance_defaults_run || 0) + 1;
@@ -41,7 +56,14 @@ async function populate_advance_defaults(frm) {
 	await update_advance_period(frm);
 }
 
-async function get_table_subscription_charges(frm) {
+function get_table_subscription_charges(frm) {
+	const previous = frm.__fleet_advance_refresh || Promise.resolve();
+	const refresh = previous.catch(() => {}).then(() => refresh_advance_charges(frm));
+	frm.__fleet_advance_refresh = refresh;
+	return refresh;
+}
+
+async function refresh_advance_charges(frm) {
 	if (frm.__fleet_refreshing_subscription || frm.__fleet_selecting_vehicles || !frm.doc.custom_is_advance_payment || frm.doc.docstatus !== 0) return;
 	const vehicles = [...new Set((frm.doc.custom_advance_vehicle_details || []).map(row => row.vehicle).filter(Boolean))];
 	if (!vehicles.length || !frm.doc.custom_billing_start_date || !frm.doc.customer || !frm.doc.company || !frm.doc.currency) return;
@@ -58,9 +80,10 @@ async function get_table_subscription_charges(frm) {
 			method: "fleet.api.sales_order_advance.get_advance_items", type: "POST", args,
 			freeze: true, freeze_message: __("Getting subscription charges..."),
 		});
-		if (frm.doc.customer !== args.customer || frm.doc.custom_billing_start_date !== args.from_date ||
+		if (frm.doc.docstatus !== 0 || frm.doc.company !== args.company || frm.doc.currency !== args.currency ||
+			frm.doc.transaction_date !== args.transaction_date || frm.doc.customer !== args.customer || frm.doc.custom_billing_start_date !== args.from_date ||
 			Number(frm.doc.custom_advance_months) !== months || !frm.doc.custom_is_advance_payment) return;
-		const retained = (frm.doc.items || []).filter(row => !row.custom_is_subscription);
+		const retained = (frm.doc.items || []).filter(row => !row.custom_is_subscription && !row.custom_is_installation);
 		frm.doc.items = retained;
 		retained.forEach((row, index) => { row.idx = index + 1; });
 		frm.__fleet_adding_charges = true;

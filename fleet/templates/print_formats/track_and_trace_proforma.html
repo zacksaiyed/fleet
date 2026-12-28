@@ -1,0 +1,264 @@
+{% set company = frappe.get_doc('Company', doc.company) %}
+{% set address_name = doc.company_address or frappe.db.get_value('Dynamic Link', {'parenttype': 'Address', 'link_doctype': 'Company', 'link_name': doc.company}, 'parent') %}
+{% set address = frappe.get_doc('Address', address_name) if address_name else None %}
+{% set customer_tax_id = doc.tax_id or frappe.db.get_value('Customer', doc.customer, 'tax_id') %}
+{% set bank_filters = {'company': doc.company, 'is_company_account': 1, 'disabled': 0} %}
+{% set bank_fields = ['account_name', 'bank', 'bank_account_no', 'branch_code', 'iban'] %}
+{% set bank = None %}
+{% if company.default_bank_account %}
+    {% set _ = bank_filters.update({'account': company.default_bank_account}) %}
+    {% set bank = frappe.db.get_value('Bank Account', bank_filters, bank_fields, as_dict=True) %}
+    {% set _ = bank_filters.pop('account') %}
+{% endif %}
+{% if not bank %}
+    {% set _ = bank_filters.update({'is_default': 1}) %}
+    {% set bank = frappe.db.get_value('Bank Account', bank_filters, bank_fields, as_dict=True) %}
+{% endif %}
+{% set bank = bank or {} %}
+{% if bank.get('bank') %}
+    {% set _ = bank.update({'swift': frappe.db.get_value('Bank', bank.bank, 'swift_number')}) %}
+{% endif %}
+
+{% set foreign_currency = doc.currency != company.default_currency %}
+{% set final_total = doc.grand_total if doc.get('disable_rounded_total') else (doc.rounded_total or doc.grand_total) %}
+{% set final_base_total = doc.base_grand_total if doc.get('disable_rounded_total') else (doc.base_rounded_total or doc.base_grand_total) %}
+
+{% set kind = namespace(local=false, cb=false) %}
+{% set cb_rows = json.loads(doc.get('custom_cb_fleet_data_json') or '[]') %}
+{% set cb_vehicles = [] %}
+{% for row in cb_rows %}
+    {% set _ = cb_vehicles.append(row.get('registration_number') or row.get('vehicle_no') or '') %}
+{% endfor %}
+{% for item in doc.items %}
+    {% set vehicle = item.get('custom_registration_number') or item.get('custom_vehicle') or '' %}
+    {% if '-CB' in vehicle or (vehicle and vehicle in cb_vehicles) %}
+        {% set kind.cb = true %}
+    {% else %}
+        {% set kind.local = true %}
+    {% endif %}
+{% endfor %}
+{% macro money(value, currency=doc.currency) -%}
+    {{ frappe.utils.fmt_money(value or 0, currency=currency) }}
+{%- endmacro %}
+<style>
+@page { size: A4; margin: 12mm 10mm 25mm; }
+.action-banner.print-hide { display: none !important; }
+.print-format { margin-top: 12mm; margin-right: 10mm; margin-bottom: 25mm; margin-left: 10mm; padding: 0 !important; font-family: Arial, sans-serif; font-size: 10px; color: #171717; }
+.tt-invoice { border-bottom: 0; padding: 0 0 10px; font-size: 10px; line-height: 1.3; }
+.tt-invoice * { box-sizing: border-box; -webkit-print-color-adjust: exact; }
+.tt-invoice .tt-section { page-break-inside: avoid !important; break-inside: avoid-page !important; }
+.tt-invoice .bank-panel, .tt-invoice .sdc-panel, .tt-invoice tr { page-break-inside: avoid; break-inside: avoid-page; }
+.tt-invoice table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
+.tt-invoice td, .tt-invoice th { padding: 0; vertical-align: top !important; color: #171717; }
+.tt-invoice .masthead { margin-bottom: 15px; }
+.masthead .brand-cell { width: 30%; }
+.masthead .title-cell { width: 35%; text-align: center; }
+.masthead .invoice-meta { width: 35%; border-left: 6px solid #ffd500; padding-left: 12px; }
+.tt-invoice .brand-logo { max-width: 145px; max-height: 65px; }
+.tt-invoice .default-logo { display: block; width: 145px; height: 76px; }
+.tt-invoice h1 { font-size: 29px; font-weight: 800; margin: 0; line-height: 1.05; color: #111; }
+.tt-invoice .invoice-kind { font-size: 15px; font-weight: bold; margin-top: 4px; }
+.tt-invoice .invoice-meta-table td { padding: 0 0 5px; font-size: 10px; }
+.tt-invoice .invoice-meta-table .meta-label { white-space: nowrap; }
+.tt-invoice .invoice-meta-table .meta-value { overflow-wrap: break-word; word-wrap: break-word; word-break: break-word; }
+.tt-invoice .parties { margin-bottom: 16px; }
+.parties .seller { width: 32%; padding: 0 13px 0 0; }
+.parties .buyer { width: 33%; border-left: 1px solid #aaa; padding: 0 13px; }
+.parties .account-cell { width: 35%; padding-left: 8px; }
+.tt-invoice .company-name { font-size: 13px; font-weight: bold; margin: 0 0 5px; }
+.tt-invoice .party-name { font-size: 11px; font-weight: bold; margin: 4px 0; }
+.tt-invoice .party-line { margin: 0 0 3px; font-size: 10px; overflow-wrap: break-word; }
+.tt-invoice .tag { display: inline-block; background: #fff0a4; padding: 1px 5px; font-weight: bold; }
+.tt-invoice .account-summary th { background: #414141; color: white; padding: 5px 7px; text-align: left; font-size: 11px; }
+.tt-invoice .account-summary td { padding: 4px 7px; border: 1px solid #aaa; font-size: 10px; }
+.tt-invoice .account-summary .value { width: 43%; text-align: right; white-space: nowrap; }
+.tt-invoice .account-summary .outstanding td { background: #fff0a4; font-weight: bold; }
+.tt-invoice .items { margin-bottom: 9px; }
+.tt-invoice .items thead { display: table-header-group; }
+.tt-invoice .items tr { page-break-inside: avoid; }
+.tt-invoice .items th { background: #414141; color: white; border: 1px solid #555; border-bottom: 2px solid #ffd500; padding: 6px 5px; text-align: center; font-size: 10px; }
+.tt-invoice .items td { border: 1px solid #999; padding: 6px; font-size: 10px; }
+.tt-invoice .items .serial { width: 5%; text-align: center; }
+.tt-invoice .items .description { width: 39%; text-align: left; overflow-wrap: break-word; }
+.tt-invoice .items .quantity { width: 10%; text-align: center; }
+.tt-invoice .items .number { width: 15.33%; text-align: right; white-space: nowrap; }
+.tt-invoice .items.same-currency .description { width: 49%; }
+.tt-invoice .items.same-currency .number { width: 18%; }
+.tt-invoice .description p { margin: 0; }
+.tt-invoice .items .subtotal td { background: #fff0a4; font-weight: bold; }
+.tt-invoice .closing { page-break-inside: avoid; }
+.tt-invoice .notes { width: 45%; padding-right: 16px; font-size: 10px; }
+.tt-invoice .notes p { margin: 0 0 6px; }
+.tt-invoice .totals-cell { width: 55%; }
+.tt-invoice .totals td { border: 1px solid #888; padding: 5px 6px; font-size: 10px; }
+.tt-invoice .totals th { border: 1px solid #888; background: #f8f8f8; color: #171717; padding: 5px 6px; font-size: 10px; text-align: center; }
+.tt-invoice .totals .category { width: 35%; }
+.tt-invoice .totals .tax-rate { width: 15%; text-align: center; }
+.tt-invoice .totals .number { text-align: right; white-space: nowrap; }
+.tt-invoice .totals .grand td { background: #fff0a4; font-weight: bold; font-size: 11px; }
+.tt-invoice .compliance { margin-top: 18px; page-break-inside: avoid; }
+.tt-invoice .compliance .compliance-spacer { width: 45%; }
+.tt-invoice .compliance .sdc-panel { width: 55%; height: 65mm; text-align: center; }
+.tt-invoice .bank-panel { border: 1px solid #888; padding: 9px; margin-top: 10px; }
+.tt-invoice .sdc-panel .details td { text-align: center; padding: 2px 0; }
+.tt-invoice .section-label { background: #ffdf00; font-size: 10px; font-weight: bold; display: inline-block; width: auto; white-space: nowrap; padding: 2px 6px; margin-bottom: 5px; }
+.tt-invoice .details td { padding: 2px 0; font-size: 9px; overflow-wrap: anywhere; word-wrap: break-word; }
+.tt-invoice .details .key { width: 37%; }
+.tt-invoice .qr { width: 100px; height: 100px; object-fit: contain; margin-top: 12px; }
+.tt-invoice .qr-caption { margin: 3px 0 10px; font-size: 8px; }
+.tt-invoice-footer { page-break-inside: avoid; break-inside: avoid-page; margin-top: 20px; }
+.tt-page-footer { width: 100%; border-top: 1px solid #777; border-bottom: 3px solid #ffd500; padding: 6px 0; color: #171717; font: 9px/1.3 Arial, sans-serif; }
+.tt-page-footer table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.tt-page-footer td { padding: 0; vertical-align: bottom; }
+.tt-page-footer .declaration { width: 65%; padding-right: 25px; }
+.tt-page-footer .footer-company { font-weight: bold; text-align: right; margin-bottom: 18px; }
+.tt-page-footer .signature { text-align: center; padding-top: 5px; }
+.tt-invoice .draft { color: #555; font-size: 10px; margin-top: 5px; }
+@media print { .print-format { width: auto !important; margin: 0 !important; } }
+</style>
+<div class="tt-invoice">
+    <div class="tt-section tt-header-section">
+    <table class="masthead"><tr>
+        <td class="brand-cell">
+            {% if company.company_logo %}
+                <img class="brand-logo" src="{{ company.company_logo | e }}" alt="{{ doc.company | e }}">
+            {% else %}
+                <svg class="default-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 126" role="img" aria-label="Track and Trace logo">
+                    <rect x="4" y="4" width="232" height="96" rx="12" fill="#ffe500" stroke="#222" stroke-width="1.3"/>
+                    <path d="M80 100 C136 81 140 75 112 62 C87 48 108 27 158 16 L218 4 L236 4 C185 19 144 28 137 42 C127 55 155 65 155 76 C155 86 143 94 134 100 Z" fill="#171717"/>
+                    <path d="M107 98 C165 74 109 68 123 49 C133 30 172 18 225 5" fill="none" stroke="#ffe500" stroke-width="2" stroke-dasharray="7 5"/>
+                    <text x="15" y="63" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#111">Track</text>
+                    <text x="155" y="63" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#111">Trace</text>
+                    <text x="122" y="55" font-family="Arial, sans-serif" font-size="17" font-weight="bold" fill="white">&amp;</text>
+                    <text x="120" y="119" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-style="italic" fill="#333">Fleet and Asset Management</text>
+                </svg>
+            {% endif %}
+        </td>
+        <td class="title-cell">
+            <h1>PROFORMA INVOICE</h1>
+            <div class="invoice-kind">({{ 'Local and CB' if kind.local and kind.cb else ('CB' if kind.cb else 'Local') }})</div>
+            {% if doc.docstatus != 1 %}<div class="draft">{{ 'CANCELLED' if doc.docstatus == 2 else 'DRAFT' }}</div>{% endif %}
+        </td>
+        <td class="invoice-meta">
+            <table class="invoice-meta-table">
+                <colgroup><col style="width: 80px"><col style="width: 8px"><col></colgroup>
+                <tbody>
+                    <tr><td class="meta-label">Proforma No</td><td>:</td><td class="meta-value"><strong>{{ doc.name }}</strong></td></tr>
+                    <tr><td class="meta-label">Order Date</td><td>:</td><td class="meta-value"><strong>{{ frappe.utils.formatdate(doc.transaction_date) }}</strong></td></tr>
+                    {% if doc.po_no %}<tr><td class="meta-label">PO No</td><td>:</td><td class="meta-value">{{ doc.po_no }}</td></tr>{% endif %}
+                </tbody>
+            </table>
+        </td>
+    </tr></table>
+    <table class="parties"><tr>
+        <td class="seller">
+            <div class="company-name">{{ doc.company }}</div>
+            {% if address %}
+                <div class="party-line">{{ address.address_line1 }}{% if address.address_line2 %}, {{ address.address_line2 }}{% endif %}<br>{{ address.city }}{% if address.pincode %}, {{ address.pincode }}{% endif %}{% if address.country %}, {{ address.country }}{% endif %}</div>
+            {% endif %}
+            {% if company.phone_no %}<div class="party-line">Phone: {{ company.phone_no }}</div>{% endif %}
+            {% if company.email %}<div class="party-line">{{ company.email }}</div>{% endif %}
+            {% if company.tax_id %}<div class="party-line">TPIN: {{ company.tax_id }}</div>{% endif %}
+        </td>
+        <td class="buyer">
+            <span class="tag">Bill To:</span>
+            <div class="party-name">{{ doc.customer_name or doc.customer }}</div>
+            {% if doc.address_display %}<div class="party-line">{{ doc.address_display }}</div>{% endif %}
+            {% if customer_tax_id %}<div class="party-line">TPIN: {{ customer_tax_id }}</div>{% endif %}
+        </td>
+        <td class="account-cell">
+            <table class="account-summary">
+                <thead><tr><th colspan="2">Order Summary</th></tr></thead>
+                <tbody>
+                    <tr><td>Currency</td><td class="value">{{ doc.currency }}</td></tr>
+                    <tr><td>Delivery Date</td><td class="value">{{ doc.get_formatted('delivery_date') }}</td></tr>
+                    {% if doc.get('custom_is_advance_payment') %}
+                    <tr><td>Subscription Start</td><td class="value">{{ doc.get_formatted('custom_billing_start_date') }}</td></tr>
+                    <tr><td>Subscription End</td><td class="value">{{ doc.get_formatted('custom_billing_end_date') }}</td></tr>
+                    <tr><td>Months</td><td class="value">{{ doc.custom_advance_months }}</td></tr>
+                    {% endif %}
+                    <tr class="outstanding"><td>Proforma Total</td><td class="value">{{ money(final_total) }}</td></tr>
+                </tbody>
+            </table>
+        </td>
+    </tr></table>
+    </div>
+    <table class="items{% if not foreign_currency %} same-currency{% endif %}">
+        <thead><tr>
+            <th class="serial">Sl No</th><th class="description">Description of Goods</th>
+            <th class="quantity">Quantity</th><th class="number">Rate ({{ doc.currency }})</th>
+            <th class="number">Amount ({{ doc.currency }})</th>
+            {% if foreign_currency %}<th class="number">Amount ({{ company.default_currency }})</th>{% endif %}
+        </tr></thead>
+        <tbody>
+            {% for item in doc.items %}
+            <tr>
+                <td class="serial">{{ loop.index }}</td>
+                <td class="description">
+                    {% if item.item_name %}<strong>{{ item.item_name }}</strong>{% endif %}
+                    {% if item.description %}<div>{{ item.description }}</div>{% elif not item.item_name %}{{ item.item_code or '' }}{% endif %}
+                    {% if item.get('custom_vehicle') %}<div>Vehicle: {{ item.custom_vehicle | e }}</div>{% endif %}
+                    {% if item.get('custom_is_installation') %}<div>Installation</div>{% elif item.get('custom_is_subscription') %}<div>Subscription</div>{% endif %}
+                    {% if item.get('custom_billing_month') %}<div>{{ frappe.utils.formatdate(item.custom_billing_month, 'MMMM yyyy') }}</div>{% elif item.get('custom_billing_month_label') %}<div>{{ item.custom_billing_month_label | e }}</div>{% endif %}
+                </td>
+                <td class="quantity">{{ item.get_formatted('qty', doc) }} {{ item.uom or '' }}</td>
+                <td class="number">{{ item.get_formatted('net_rate', doc) }}</td>
+                <td class="number"><strong>{{ item.get_formatted('net_amount', doc) }}</strong></td>
+                {% if foreign_currency %}<td class="number">{{ money(item.base_net_amount, company.default_currency) }}</td>{% endif %}
+            </tr>
+            {% endfor %}
+            <tr class="subtotal">
+                <td colspan="2">Total</td><td class="quantity">{{ doc.get_formatted('total_qty') }}</td><td></td>
+                <td class="number">{{ doc.get_formatted('net_total') }}</td>
+                {% if foreign_currency %}<td class="number">{{ doc.get_formatted('base_net_total') }}</td>{% endif %}
+            </tr>
+        </tbody>
+    </table>
+    <div class="tt-section tt-closing-section">
+    <table class="closing"><tr>
+        <td class="notes">
+            <p><strong>Amount in words:</strong><br><em><strong>{{ frappe.utils.money_in_words(final_total, doc.currency) }}</strong></em></p>
+            {% if doc.remarks %}<p><strong>Remarks:</strong> {{ doc.remarks }}</p>{% endif %}
+            <div class="bank-panel">
+                <span class="section-label">BANK INFORMATION</span>
+                <table class="details">
+                    {% for label, field in [('Bank', 'bank'), ('Branch', 'branch_code'), ('Account Name', 'account_name'), ('Account Number', 'bank_account_no'), ('SWIFT', 'swift')] %}
+                    <tr><td class="key">{{ label }}:</td><td>{{ bank.get(field) or '' }}</td></tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </td>
+        <td class="totals-cell"><table class="totals">
+            <thead><tr>
+                <th class="category">Tax Category</th><th class="tax-rate">Rate (%)</th>
+                <th>Amount ({{ doc.currency }})</th>
+                {% if foreign_currency %}<th>Amount ({{ company.default_currency }})</th>{% endif %}
+            </tr></thead>
+            <tbody>
+                <tr class="tax-subtotal"><td colspan="2"><strong>Sub-total</strong></td><td class="number"><strong>{{ doc.get_formatted('net_total') }}</strong></td>{% if foreign_currency %}<td class="number"><strong>{{ doc.get_formatted('base_net_total') }}</strong></td>{% endif %}</tr>
+                {% for tax in doc.taxes %}
+                <tr class="tax-value">
+                    <td colspan="2">{{ tax.description or tax.account_head }}</td>
+                    <td class="number">{{ money(tax.tax_amount_after_discount_amount) }}</td>
+                    {% if foreign_currency %}<td class="number">{{ money(tax.base_tax_amount_after_discount_amount, company.default_currency) }}</td>{% endif %}
+                </tr>
+                {% endfor %}
+                {% if doc.rounded_total and doc.rounding_adjustment %}
+                <tr><td colspan="2">Rounding Adjustment</td><td class="number">{{ money(doc.rounding_adjustment) }}</td>{% if foreign_currency %}<td class="number">{{ money(doc.base_rounding_adjustment, company.default_currency) }}</td>{% endif %}</tr>
+                {% endif %}
+                <tr class="grand"><td colspan="2">Total Amount</td><td class="number">{{ money(final_total) }}</td>{% if foreign_currency %}<td class="number">{{ money(final_base_total, company.default_currency) }}</td>{% endif %}</tr>
+            </tbody>
+        </table></td>
+    </tr></table>
+    {% if doc.get("terms") %}<div class="bank-panel">{{ doc.terms }}</div>{% endif %}
+    </div>
+</div>
+
+<div class="tt-invoice-footer">
+    <div class="tt-page-footer">
+        <table><tr>
+            <td class="declaration"><strong>Declaration:</strong><br>This proforma invoice lists the proposed goods and services. It is not a tax invoice.</td>
+            <td><div class="footer-company">For {{ doc.company }}</div><div class="signature">Authorised Signatory</div></td>
+        </tr></table>
+    </div>
+</div>

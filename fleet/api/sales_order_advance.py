@@ -155,6 +155,8 @@ def validate_order(doc, method=None):
             continue
         if row.get("custom_advance_pricing_key") != key:
             frappe.throw(_("Advance period or order details changed. Remove the charge rows and get vehicles again."))
+        if row.get("custom_billing_month"):
+            row.custom_billing_month_label = getdate(row.custom_billing_month).strftime("%B %Y")
         identity = (row.custom_vehicle, row.item_code, cint(row.get("custom_is_installation")),
                     str(row.get("custom_billing_month") or ""))
         if identity in seen or flt(row.qty) != 1:
@@ -175,6 +177,11 @@ def prepare_invoice(doc, method=None):
                 if frappe.db.get_value("Sales Order", name, "custom_is_advance_payment")]
     if not advances:
         return
+    if not doc.get("custom_is_advance_payment"):
+        from fleet.api.sales_order_payments import validate_monthly_order_links
+
+        validate_monthly_order_links(doc, advances)
+        return
     if len(orders) != 1 or len(advances) != 1:
         frappe.throw(_("Create an advance invoice from one Sales Order at a time."))
     order = advances[0]
@@ -188,12 +195,17 @@ def prepare_invoice(doc, method=None):
         frappe.throw(_("Invoice all advance Sales Order rows together."))
     for row in doc.items:
         source = expected[row.so_detail]
-        if flt(row.qty) != flt(source.qty) or flt(row.rate) != flt(source.rate):
+        if flt(row.qty) != flt(source.qty) or (not row.get("custom_is_subscription") and flt(row.rate) != flt(source.rate)):
             frappe.throw(_("Advance invoice quantities and rates must match its Sales Order."))
         for field in ("custom_vehicle", "custom_is_installation", "custom_is_subscription",
-                      "custom_billing_month", "custom_service_from", "custom_service_to",
+                      "custom_billing_month", "custom_billing_month_label", "custom_custom_biling_month",
+                      "custom_service_from", "custom_service_to",
                       "custom_original_rate", "custom_final_rate", "custom_billing_decision",
                       "custom_waived", "custom_waiver_reason", "custom_advance_pricing_key"):
+            if row.get("custom_is_subscription") and field in (
+                "custom_original_rate", "custom_final_rate", "custom_billing_decision", "custom_waived", "custom_waiver_reason"
+            ):
+                continue
             row.set(field, source.get(field))
     doc.custom_is_advance_payment = 1
     doc.custom_advance_months = order.custom_advance_months

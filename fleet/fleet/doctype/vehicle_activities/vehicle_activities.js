@@ -5,7 +5,7 @@ frappe.ui.form.on("Vehicle Activities", {
 	refresh(frm) {
 		frm.trigger("show_imported_activities");
 		if (frm.doc.customer) {
-			frm.add_custom_button(__("Download SIM Activity Sheet"), () => {
+			frm.add_custom_button(__("Download GPS Activity Sheet"), () => {
 				frappe.require("/assets/fleet/js/vehicle_report_download.js", () => {
 					frappe.fleet.download_vehicle_report(frm.doc.customer);
 				});
@@ -38,28 +38,25 @@ frappe.ui.form.on("Vehicle Activities", {
 	show_imported_activities(frm) {
 		if (frm.is_new()) return;
 		frappe.call({
-			method: "frappe.client.get_list",
+			type: "GET",
+			method: "fleet.api.gps_activity_import.get_imported_gps_activities",
 			args: {
-				doctype: "Vehicle Activity Details",
-				filters: { vehicle_activity: frm.doc.name },
-				fields: ["name", "vehicle", "item", "last_activity_date", "classification"],
-				order_by: "vehicle asc, item asc",
-				limit_page_length: 0
+				name: frm.doc.name
 			},
 			callback(r) {
 				const rows = r.message || [];
 				const escape = frappe.utils.escape_html;
 				const body = rows.map(row => `<tr>
 					<td><a href="/app/vehicle-activity-details/${encodeURIComponent(row.name)}">${escape(row.vehicle || "")}</a></td>
-					<td>${escape(row.item || "")}</td>
+					<td>${escape(row.gps_item || "")}</td>
 					<td>${escape(row.classification || "")}</td>
 					<td>${escape(frappe.datetime.str_to_user(row.last_activity_date))}</td>
 				</tr>`).join("");
 				frm.get_field("imported_activities").$wrapper.html(rows.length
 					? `<div class="table-responsive"><table class="table table-bordered">
-						<thead><tr><th>${__("Vehicle")}</th><th>${__("SIM Item")}</th><th>${__("Classification")}</th><th>${__("Last Activity Date")}</th></tr></thead>
+						<thead><tr><th>${__("Vehicle")}</th><th>${__("GPS Item")}</th><th>${__("Classification")}</th><th>${__("Last Activity Date")}</th></tr></thead>
 						<tbody>${body}</tbody></table></div>`
-					: `<p class="text-muted">${__("No SIM activities imported yet.")}</p>`);
+					: `<p class="text-muted">${__("No GPS activities imported yet.")}</p>`);
 			}
 		});
 	},

@@ -9,6 +9,12 @@ from frappe.model.document import Document
 
 class VehicleActivityDetails(Document):
 	def validate(self):
+		if self.get("gps_item") and self.vehicle and self.last_activity_date:
+			from fleet.api.gps_activity_import import resolve_activity_sim
+
+			if frappe.db.get_value("Item", self.gps_item, "custom_item_type") != "GPS Device":
+				frappe.throw(_("GPS Item must be a GPS Device."))
+			self.item = resolve_activity_sim(self.vehicle, self.gps_item, self.last_activity_date)
 		if self.item and frappe.db.get_value("Item", self.item, "custom_item_type") != "SIM":
 			frappe.throw(_("Vehicle activity can only be recorded for SIM items."))
 		self.classification = get_activity_classification(self.item)
@@ -33,6 +39,7 @@ class VehicleActivityDetails(Document):
 		refresh_activity_log_dates(self.vehicle, self.last_activity_date)
 		before = self.get_doc_before_save()
 		if before and (before.vehicle != self.vehicle or before.last_activity_date != self.last_activity_date):
+			sync_single_vehicle_classification_log(before.vehicle, before.last_activity_date)
 			refresh_activity_log_dates(before.vehicle, before.last_activity_date)
 
 	def after_delete(self):
@@ -66,10 +73,11 @@ def get_vehicle_items(
 	]
 	if not item_codes:
 		return []
+	item_type = "GPS Device" if filters.get("item_type") == "GPS Device" else "SIM"
 
 	return frappe.get_list(
 		"Item",
-		filters={"name": ["in", item_codes], "custom_item_type": "SIM"},
+		filters={"name": ["in", item_codes], "custom_item_type": item_type},
 		or_filters={"name": ["like", f"%{txt}%"], "item_name": ["like", f"%{txt}%"]},
 		fields=["name", "item_name"],
 		order_by="name",
