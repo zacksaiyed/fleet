@@ -8,7 +8,7 @@ fleet.import_purchase.open = async function (frm) {
     if (frm.is_new() || frm.is_dirty()) await frm.save();
     const { message: context } = await frappe.call({
         method: "fleet.api.import_purchase.get_purchase_context",
-        type: "GET",
+        type: "POST",
         args: { data_import: frm.doc.name },
         freeze: true,
         freeze_message: __("Reading imported item quantity...")
@@ -63,7 +63,7 @@ fleet.import_purchase.open = async function (frm) {
         try {
             const { message } = await frappe.call({
                 method: "fleet.api.import_purchase.get_purchase_context",
-                type: "GET",
+                type: "POST",
                 args: { data_import: frm.doc.name, company, supplier }
             });
             if (current_request !== request_id) return;

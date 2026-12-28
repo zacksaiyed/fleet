@@ -97,6 +97,21 @@ class TestImportPurchase(IntegrationTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "purchase-enabled service"):
             get_purchase_context(self.source.name, company=self.company)
 
+    def test_missing_service_is_created_once_for_the_selected_group(self):
+        frappe.delete_doc("Item", self.service.name)
+        first = get_purchase_context(self.source.name, company=self.company)
+        second = get_purchase_context(self.source.name, company=self.company)
+        self.assertEqual(first["item_code"], self.group + " Service")
+        self.assertEqual(second["item_code"], first["item_code"])
+        item = frappe.get_doc("Item", first["item_code"])
+        self.assertEqual(item.item_group, self.group)
+        self.assertEqual(item.custom_item_type, "Services")
+        self.assertFalse(item.is_stock_item)
+        self.assertTrue(item.is_purchase_item)
+        self.assertEqual(first["qty"], 2)
+        self.assertEqual(frappe.db.count("Item", {"item_group": self.group,
+            "custom_item_type": "Services"}), 1)
+
     def test_guest_cannot_create_invoice(self):
         frappe.set_user("Guest")
         with self.assertRaises(frappe.PermissionError):

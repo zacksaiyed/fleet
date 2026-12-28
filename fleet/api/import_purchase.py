@@ -10,9 +10,10 @@ from erpnext.accounts.party import get_party_account
 from erpnext.setup.doctype.item_group.item_group import get_item_group_defaults
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["POST"])
 def get_purchase_context(data_import: str, company: str = "", supplier: str = "") -> dict:
     source = _get_source(data_import)
+    source.check_permission("write")
     frappe.has_permission("Purchase Invoice", "create", throw=True)
     item, quantity = _get_import_items(source)
     company = company or frappe.defaults.get_user_default("Company") or frappe.defaults.get_global_default("company")
@@ -127,20 +128,37 @@ def _get_import_items(source):
         group = payload.doc.get("custom_item_type") or source.custom_item_type or payload.doc.get("item_group")
         if group != source.custom_item_type:
             frappe.throw(_("The file contains multiple Item Types. Use one Item Type per purchase entry."))
-    names = frappe.get_list("Item", filters={
-        "item_group": source.custom_item_type, "custom_item_type": "Services", "is_stock_item": 0,
+    return _get_service_item(source.custom_item_type), len(payloads)
+
+
+def _get_service_item(item_group):
+    group = frappe.get_doc("Item Group", item_group)
+    group.check_permission("read")
+    # Serialize automatic creation for imports of the same Item Group.
+    frappe.db.get_value("Item Group", item_group, "name", for_update=True)
+    filters = {
+        "item_group": item_group, "custom_item_type": "Services", "is_stock_item": 0,
         "is_purchase_item": 1, "has_variants": 0, "disabled": 0,
-    }, pluck="name", order_by="name", limit_page_length=2)
-    preferred = f"{source.custom_item_type} Service"
-    if preferred in names:
+    }
+    preferred = f"{item_group} Service"
+    names = frappe.get_list("Item", filters={**filters, "name": preferred}, pluck="name")
+    if names:
         name = preferred
-    elif len(names) == 1:
-        name = names[0]
     else:
-        frappe.throw(_("Configure one active purchase-enabled service Item for Item Group {0}.").format(source.custom_item_type))
+        names = frappe.get_list("Item", filters=filters, pluck="name", order_by="name", limit_page_length=2)
+        if not names and not frappe.db.exists("Item", preferred):
+            return frappe.get_doc({
+                "doctype": "Item", "item_code": preferred, "item_name": preferred,
+                "item_group": item_group, "custom_item_type": "Services", "stock_uom": "Nos",
+                "is_stock_item": 0, "is_purchase_item": 1, "is_sales_item": 0,
+                "include_item_in_manufacturing": 0,
+            }).insert()
+        if len(names) != 1:
+            frappe.throw(_("Configure one active purchase-enabled service Item for Item Group {0}.").format(item_group))
+        name = names[0]
     item = frappe.get_doc("Item", name)
     item.check_permission("read")
-    return item, len(payloads)
+    return item
 
 
 def _get_accounting_defaults(item, company, supplier=""):
