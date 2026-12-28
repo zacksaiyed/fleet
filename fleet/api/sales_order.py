@@ -162,19 +162,28 @@ def _customer_component_rate(customer, item, company, currency, date, exchange_r
         ))
     price = prices[0]
     rate = flt(price.customer_price)
+    price_currency = price.price_currency
+    if not rate:
+        rate = flt(price.default_price)
+        price_currency = price.default_price_currency
+        if not rate:
+            from fleet.billing.component_prices import get_selling_price
+
+            default = get_selling_price(customer, item.name, date, company=company)
+            rate, price_currency = flt(default.rate), default.currency
     if not rate:
         return 0.0
-    if not price.price_currency:
+    if not price_currency:
         frappe.throw(_("Set the price currency for Item Group {0} on Customer {1}.").format(
             item.item_group, customer.name
         ))
-    if price.price_currency == currency:
+    if price_currency == currency:
         return rate
     local_currency = frappe.get_cached_value("Company", company, "default_currency")
-    if {price.price_currency, currency} != {"USD", local_currency}:
+    if {price_currency, currency} != {"USD", local_currency}:
         frappe.throw(_("Cannot convert Customer Component Price from {0} to {1}.").format(
-            price.price_currency, currency
+            price_currency, currency
         ))
     if exchange_rate <= 0:
         frappe.throw(_("Set a valid USD to local exchange rate in Fleet Billing Settings."))
-    return rate * exchange_rate if price.price_currency == "USD" else rate / exchange_rate
+    return rate * exchange_rate if price_currency == "USD" else rate / exchange_rate

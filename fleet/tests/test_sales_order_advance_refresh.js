@@ -134,3 +134,34 @@ test("one save waits for date setup before pricing is even queued", async () => 
     assert.equal(saved, true);
     assert.equal(dirtyAfterSave, false);
 });
+
+test("adding Fleet charges restores Customer rate after Item Price triggers", async () => {
+    const rows = [];
+    const context = vm.createContext({
+        frappe: {
+            ui: { form: { on() {} } },
+            model: { set_value: async (_doctype, name, field, value) => {
+                const row = rows.find(row => row.name === name);
+                if (typeof field === "object") Object.assign(row, field);
+                else row[field] = value;
+                if (field === "item_code" || typeof field === "object") row.rate = 250;
+                if (typeof field === "object" && Object.hasOwn(field, "discount_percentage")) row.rate = field.rate;
+            } },
+        },
+        __: value => value,
+    });
+    vm.runInContext(source, context);
+    const frm = {
+        doc: { items: rows, custom_is_advance_payment: 0, transaction_date: "2026-12-28" },
+        add_child() {
+            const row = { doctype: "Sales Order Item", name: String(rows.length) };
+            rows.push(row);
+            return row;
+        },
+        refresh_field() {}, cscript: { calculate_taxes_and_totals: async () => {} },
+    };
+    await context.add_installation_items(frm, [{ item_code: "GPS", custom_is_subscription: 1,
+        qty: 1, rate: 500, custom_original_rate: 500, custom_final_rate: 500 }]);
+    assert.equal(rows[0].rate, 500);
+    assert.equal(rows[0].price_list_rate, 500);
+});

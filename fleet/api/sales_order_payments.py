@@ -11,11 +11,22 @@ def enable_order_advance_allocation(doc, method=None):
     doc.only_include_allocated_payments = 1
 
 
+def allocate_generated_order_advances(doc):
+    if not any(row.get("sales_order") for row in doc.get("items", [])):
+        return
+    enable_order_advance_allocation(doc)
+    if not doc.get("allocate_advances_automatically") or doc.get("is_return") or doc.get("is_pos"):
+        return
+    doc.set_advances()
+    doc.calculate_taxes_and_totals()
+
+
 def apply_customer_subscription_rates(doc, method=None):
     from frappe.utils import flt
     from fleet.api.billing import get_customer_subscription_price
 
-    if doc.docstatus != 0 or doc.get("is_return") or doc.get("is_pos"):
+    submitting_order = doc.doctype == "Sales Order" and getattr(doc, "_action", None) == "submit"
+    if (doc.docstatus != 0 and not submitting_order) or doc.get("is_return") or doc.get("is_pos"):
         return
     for row in doc.get("items", []):
         if not row.get("custom_is_subscription") or row.get("custom_is_installation"):

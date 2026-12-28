@@ -74,8 +74,8 @@ def download_report(from_date: str | None = None, to_date: str | None = None, cu
 def _split_vehicle_rows(rows):
     valid, errors = [], []
     for row in rows:
-        missing = [label for index, label in ((3, "Installed GPS item"), (5, "GPS installation date"),
-                                              (6, "SIM activity date")) if not row[index]]
+        missing = [label for index, label in ((3, "Installed GPS item"), (5, "GPS installation date"))
+                   if not row[index]]
         if missing:
             errors.append([*row, "; ".join(missing)])
         else:

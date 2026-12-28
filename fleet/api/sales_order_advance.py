@@ -169,6 +169,18 @@ def validate_order(doc, method=None):
         {"vehicle": name, "customer": doc.customer, "advance_months": cint(doc.custom_advance_months)}
         for name in sorted(vehicles)
     ])
+    if doc.docstatus == 0 or getattr(doc, "_action", None) == "submit":
+        from fleet.api.sales_order_payments import apply_customer_subscription_rates
+
+        apply_customer_subscription_rates(doc)
+        for row in doc.items:
+            if row.get("custom_is_installation") and row.get("custom_final_rate") is not None:
+                row.price_list_rate = flt(row.get("custom_original_rate"))
+                row.rate = 0 if row.get("custom_waived") else flt(row.custom_final_rate)
+            if row.get("custom_is_installation") or row.get("custom_is_subscription"):
+                row.discount_percentage = 0
+                row.discount_amount = 0
+        doc.calculate_taxes_and_totals()
 
 
 def prepare_invoice(doc, method=None):

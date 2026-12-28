@@ -148,9 +148,17 @@ class TestSalesOrderInstallation(IntegrationTestCase):
         self.assertEqual(row["custom_original_rate"], 175)
         self.assertEqual(row["custom_final_rate"], 175)
 
-    def test_zero_customer_group_price_is_preserved(self):
-        frappe.db.set_value("Customer Component Price", {"parent": self.customer}, "customer_price", 0)
-        self.assertEqual(self.collect()[0]["rate"], 0)
+    def test_zero_customer_group_price_uses_default(self):
+        frappe.db.set_value("Customer Component Price", {"parent": self.customer}, {
+            "customer_price": 0, "default_price": 90, "default_price_currency": "USD"})
+        self.assertEqual(self.collect()[0]["rate"], 90)
+
+    def test_default_installation_price_converts_to_order_currency(self):
+        frappe.db.set_value("Company", self.company, "default_currency", "ZMW")
+        frappe.db.set_value("Customer Component Price", {"parent": self.customer}, {
+            "customer_price": 0, "default_price": 1800, "default_price_currency": "ZMW"})
+        frappe.db.set_single_value("Fleet Billing Settings", "usd_to_local", 20)
+        self.assertEqual(self.collect()[0]["rate"], 90)
 
     def test_missing_customer_group_price_is_reported(self):
         frappe.db.set_value("Customer Component Price", {"parent": self.customer}, "effective_to", "2026-01-31")

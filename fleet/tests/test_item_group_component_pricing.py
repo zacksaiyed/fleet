@@ -71,11 +71,11 @@ class TestItemGroupComponentPricing(IntegrationTestCase):
         self.assertEqual([self.resolve(item) for item in self.items], [100, 100])
         self.assertEqual(self.resolve(currency="USD"), 5)
 
-    def test_customer_agreed_rate_and_zero_override_selling_price(self):
+    def test_customer_rate_takes_priority_and_zero_uses_default_selling_price(self):
         row = self.add_rate(rate=75)
         self.assertEqual(self.resolve(), 75)
         frappe.db.set_value("Customer Component Price", row.name, "customer_price", 0)
-        self.assertEqual(self.resolve(), 0)
+        self.assertEqual(self.resolve(), 100)
 
     def test_rule_dates_and_disabled_rules_are_respected(self):
         self.assertEqual(self.resolve(install_date=date(2025, 12, 31)), 0)

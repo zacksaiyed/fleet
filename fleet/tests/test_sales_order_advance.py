@@ -46,6 +46,18 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
         self.assertEqual(_validate_dates("2026-01-01", "2026-01-31")[2], 1)
         self.assertEqual(advance_end_date("2026-01-31", 1), getdate("2026-02-27"))
 
+    def test_save_restores_customer_subscription_rate_after_item_price_overwrite(self):
+        order = self.order()
+        subscription = next(row for row in order.items if row.custom_is_subscription)
+        subscription.rate = 250
+        subscription.price_list_rate = 250
+        subscription.discount_percentage = 10
+        validate_order(order)
+        self.assertEqual(subscription.rate, 30)
+        self.assertEqual(subscription.price_list_rate, 30)
+        self.assertEqual(subscription.amount, 30)
+        self.assertEqual(subscription.discount_percentage, 0)
+
     def test_start_date_uses_first_selected_vehicle_installation(self):
         other = self.make_vehicle("-EARLIER")
         frappe.db.set_value("Vehicle Item", {"parent": other}, "date_of_installation", "2025-12-12")

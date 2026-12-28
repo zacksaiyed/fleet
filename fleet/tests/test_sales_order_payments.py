@@ -73,6 +73,17 @@ class TestSalesOrderPayments(IntegrationTestCase):
         self.assertEqual(invoice.advances[0].allocated_amount, 100)
         invoice.set_advances()
         self.assertEqual(len(invoice.advances), 1)
+        from fleet.api.sales_order_payments import allocate_generated_order_advances
+
+        invoice.conversion_rate = 1
+        invoice.items[0].update({"item_code": "GPS", "qty": 1, "rate": 100,
+            "amount": 100, "conversion_factor": 1, "stock_qty": 1})
+        frappe.clear_messages()
+        allocate_generated_order_advances(invoice)
+        invoice.validate_advance_entries()
+        self.assertEqual(invoice.total_advance, 100)
+        self.assertEqual(invoice.outstanding_amount, 0)
+        self.assertFalse(frappe.local.message_log)
 
     def test_generated_invoice_matches_paid_order_items_and_reserves_draft_links(self):
         from fleet.api.sales_order_payments import link_generated_invoice_orders

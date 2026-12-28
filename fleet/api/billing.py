@@ -1037,7 +1037,7 @@ def _resolve_installation_rate(
         if found:
             break
 
-    if not found or use_selling_price:
+    if not found or use_selling_price or not rate:
         from fleet.billing.component_prices import get_selling_price
 
         price = get_selling_price(v_customer, item, install_date, company=company)
@@ -1893,6 +1893,10 @@ def _create_sales_invoice_from_group(
             item.amount = item.custom_final_rate * item.qty
 
     _prepare_generated_invoice_taxes(inv)
+
+    from fleet.api.sales_order_payments import allocate_generated_order_advances
+
+    allocate_generated_order_advances(inv)
 
     for idx, item in enumerate(inv.items, 1):
         item.idx = idx

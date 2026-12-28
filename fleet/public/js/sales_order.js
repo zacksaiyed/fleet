@@ -244,6 +244,12 @@ async function add_installation_items(frm, items) {
 			...item,
 			delivery_date: frm.doc.delivery_date || frm.doc.transaction_date,
 		});
+		if (item.custom_final_rate != null) {
+			await frappe.model.set_value(row.doctype, row.name, "price_list_rate", item.custom_original_rate);
+			await frappe.model.set_value(row.doctype, row.name, {
+				discount_percentage: 0, discount_amount: 0, rate: item.custom_final_rate,
+			});
+		}
 		added++;
 	}
 	frm.refresh_field("items");

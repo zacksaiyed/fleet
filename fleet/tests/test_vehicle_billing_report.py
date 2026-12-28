@@ -142,18 +142,20 @@ class TestVehicleBillingReport(IntegrationTestCase):
         self.assertIn("Classification", list(book["Vehicles and GPS"].values)[0])
 
 
-    def test_missing_activity_and_gps_are_listed_in_errors_sheet(self):
+    def test_missing_activity_keeps_gps_in_template_and_missing_gps_goes_to_errors(self):
         frappe.db.delete("Vehicle Activity Details", {"vehicle": self.vehicle})
         empty_vehicle = self.key + "-NO-GPS"
         frappe.get_doc({"doctype": "Vehicle", "name": empty_vehicle, "license_plate": empty_vehicle,
                         "custom_customer": self.customer}).db_insert()
         download_report(customer=self.customer)
         book = load_workbook(BytesIO(frappe.response.filecontent))
-        self.assertEqual(len(list(book["Vehicles and GPS"].values)), 1)
+        vehicles = list(book["Vehicles and GPS"].values)[1:]
+        self.assertEqual(len(vehicles), 1)
+        self.assertEqual(vehicles[0][2], self.vehicle)
+        self.assertEqual(vehicles[0][3], self.key + "-GPS")
+        self.assertIsNone(vehicles[0][6])
         errors = {row[2]: row for row in list(book["Errors"].values)[1:]}
-        self.assertEqual(set(errors), {self.vehicle, empty_vehicle})
-        self.assertIn("SIM activity date", errors[self.vehicle][-1])
-        self.assertEqual(errors[self.vehicle][3], self.key + "-GPS")
+        self.assertEqual(set(errors), {empty_vehicle})
         self.assertIn("Installed GPS item", errors[empty_vehicle][-1])
         self.assertIn("GPS installation date", errors[empty_vehicle][-1])
         self.assertTrue(all(row[6] is None for row in errors.values()))
