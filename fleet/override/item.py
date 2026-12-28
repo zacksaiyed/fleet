@@ -17,6 +17,9 @@ def set_item_group_from_type(doc, method=None):
 def generate_item_details(doc, method=None):
 	if frappe.flags.in_import:
 		_inject_from_data_import(doc)
+		if (frappe.flags.get("item_import_meta") or {}).get("skip_opening_stock"):
+			# Master-only imports must not create stock or accounting vouchers.
+			doc.opening_stock = 0
 		_validate_import_columns(doc)
 		doc.custom_current_warehouse = _get_store_warehouse()
 	elif not getattr(doc, "custom_current_warehouse", None) and doc.get("item_defaults"):

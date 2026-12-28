@@ -42,6 +42,8 @@ def start_item_import(data_import):
             "custom_item_type", "custom_brand", "custom_sim_type", "custom_country_code"
         )
     } if import_doc.reference_doctype == "Item" else None
+    if frappe.flags.item_import_meta is not None:
+        frappe.flags.item_import_meta["skip_opening_stock"] = not bool(import_doc.get("custom_purchase_invoice"))
     try:
         return run_standard_import(data_import)
     finally:
