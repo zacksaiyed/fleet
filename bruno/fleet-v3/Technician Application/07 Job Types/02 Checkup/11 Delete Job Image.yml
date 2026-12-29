@@ -1,0 +1,24 @@
+info:
+  name: Checkup - Delete Job Image
+  type: http
+  seq: 11
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.task_v2.delete_job_image'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"job\": \"{{tech_job}}\",\n  \"row_name\": \"{{tech_image_row}}\"\
+      \n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5
+docs:
+  content: Use the image child-row name returned by Get Job Images.
+  type: text/markdown

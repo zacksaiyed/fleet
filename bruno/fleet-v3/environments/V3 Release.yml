@@ -1,0 +1,10 @@
+name: V3 Release
+variables:
+- name: fleet_v3_base_url
+  value: https://fleettracktz.frappe.cloud
+- name: fleet_v3_username
+  value: ''
+- name: fleet_v3_password
+  secret: true
+- name: fleet_v3_sid
+  secret: true

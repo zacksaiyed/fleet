@@ -1,0 +1,24 @@
+info:
+  name: Update Job - Swap
+  type: http
+  seq: 9
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.task_v2.update_job'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"job\": \"{{tech_job}}\",\n  \"new_vehicle_number\": \"{{tech_new_vehicle_number}}\"\
+      ,\n  \"swap_make\": \"Toyota\",\n  \"swap_model\": \"Hilux\",\n  \"swap_color\"\
+      : \"White\",\n  \"swap_type\": \"{{tech_vehicle_type}}\",\n  \"asset_mapping\"\
+      : [\n    {\n      \"item\": \"{{tech_item}}\",\n      \"move_to\": \"New Vehicle\"\
+      \n    }\n  ],\n  \"new_assets\": []\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5

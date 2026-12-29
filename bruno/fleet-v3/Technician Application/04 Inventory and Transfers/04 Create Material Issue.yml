@@ -1,0 +1,26 @@
+info:
+  name: Create Material Issue
+  type: http
+  seq: 4
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.inventory_v2.create_transfer'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"purpose\": \"Material Issue\",\n  \"items\": [\n    \"{{tech_item}}\"\
+      \n  ]\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5
+docs:
+  content: Creates a draft. Copy response message.name into tech_transfer, then submit.
+    items is an array of item codes. Handover requires a target warehouse from Transfer
+    Targets.
+  type: text/markdown

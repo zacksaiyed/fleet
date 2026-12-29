@@ -2,6 +2,9 @@ import frappe
 
 
 def set_item_group_from_type(doc, method=None):
+	from fleet.custom_py.sim_linked_device import validate_linked_device
+
+	validate_linked_device(doc)
 	if doc.get("custom_item_type") == "Services":
 		if doc.get("is_stock_item"):
 			frappe.throw(frappe._("Service items cannot maintain stock."))
@@ -12,6 +15,8 @@ def set_item_group_from_type(doc, method=None):
 	if frappe.db.get_value("Item Group", group, "is_group"):
 		frappe.throw("Item Type must be a non-group Item Group.")
 	doc.item_group = group
+	if group == "SIM" and doc.brand and doc.custom_serial_no:
+		doc.item_name = _get_item_name(doc, "S", doc.custom_serial_no)
 
 
 def generate_item_details(doc, method=None):
@@ -29,8 +34,6 @@ def generate_item_details(doc, method=None):
 
 	if not doc.custom_item_type or not doc.brand:
 		return
-
-	brand_first = doc.brand.split(" ")[0]
 
 	config = {
 		"SIM": {
@@ -71,8 +74,19 @@ def generate_item_details(doc, method=None):
 		return
 
 	doc.item_code = main_value
-	doc.item_name = f"{current['prefix']} {brand_first} {main_value[-9:]}"
+	doc.item_name = _get_item_name(doc, current["prefix"], main_value)
 	set_barcode(doc, main_value)
+
+
+def _get_item_name(doc, prefix, serial):
+	if (
+		doc.custom_item_type == "SIM"
+		and doc.custom_sim_type == "IOT"
+		and doc.get("custom_linked_device")
+		and doc.custom_linked_device != "GPS Device"
+	):
+		prefix = f"{prefix} {doc.custom_linked_device}"
+	return f"{prefix} {doc.brand.split(' ')[0]} {serial[-9:]}"
 
 
 def _validate_import_columns(doc):
@@ -108,6 +122,8 @@ def _inject_from_data_import(doc):
         doc.brand = meta["custom_brand"]
     if not doc.custom_sim_type and meta.get("custom_sim_type"):
         doc.custom_sim_type = meta["custom_sim_type"]
+    if doc.custom_item_type == "SIM" and doc.custom_sim_type == "IOT" and not doc.get("custom_linked_device"):
+        doc.custom_linked_device = meta.get("custom_linked_device")
     if not doc.custom_country_code and meta.get("custom_country_code"):
         doc.custom_country_code = meta["custom_country_code"]
 

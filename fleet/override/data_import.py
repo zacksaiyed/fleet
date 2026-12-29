@@ -6,6 +6,13 @@ from frappe.utils.background_jobs import enqueue, is_job_enqueued
 
 
 class CustomDataImport(DataImport):
+    def validate(self):
+        super().validate()
+        if self.reference_doctype == "Item" and self.import_type == "Insert New Records":
+            from fleet.custom_py.sim_linked_device import validate_linked_device
+
+            validate_linked_device(self)
+
     def start_import(self):
         if self.reference_doctype != "Item":
             return super().start_import()
@@ -39,7 +46,7 @@ def start_item_import(data_import):
     frappe.flags.item_import_meta = {
         field: import_doc.get(field)
         for field in (
-            "custom_item_type", "custom_brand", "custom_sim_type", "custom_country_code"
+            "custom_item_type", "custom_brand", "custom_sim_type", "custom_country_code", "custom_linked_device"
         )
     } if import_doc.reference_doctype == "Item" else None
     if frappe.flags.item_import_meta is not None:

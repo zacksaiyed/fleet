@@ -1,0 +1,20 @@
+info:
+  name: Accept Task
+  type: http
+  seq: 2
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.task_v2.respond_to_task'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"task\": \"{{tech_task}}\",\n  \"action\": \"accept\"\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5

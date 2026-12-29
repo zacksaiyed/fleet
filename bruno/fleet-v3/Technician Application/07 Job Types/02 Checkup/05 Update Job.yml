@@ -1,0 +1,29 @@
+info:
+  name: Checkup - Update Job
+  type: http
+  seq: 5
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.task_v2.update_job'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"job\": \"{{tech_job}}\",\n  \"vehicle_number\": \"{{tech_vehicle_number}}\"\
+      ,\n  \"replaced_items\": [\n    {\n      \"old_asset\": \"{{tech_item}}\",\n\
+      \      \"new_asset\": \"{{tech_new_item}}\",\n      \"item_type\": \"GPS Device\"\
+      ,\n      \"ischargeable\": 1,\n      \"chargeable_reason\": \"{{tech_chargeable_reason}}\"\
+      ,\n      \"reason_description\": \"Damaged during operation\"\n    }\n  ]\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5
+docs:
+  type: text/markdown
+  content: Checkup update example. Use valid item codes for this job. Checkup replaced_items
+    replaces the full saved list. Removal tech_item must be installed on the vehicle.
+    Swap maps existing items and can add available new_assets.

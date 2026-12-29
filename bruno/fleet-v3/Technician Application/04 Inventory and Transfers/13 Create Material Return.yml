@@ -1,0 +1,25 @@
+info:
+  name: Create Material Return
+  type: http
+  seq: 13
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.inventory_v2.create_material_return'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"items\": [\n    {\n      \"item\": \"{{tech_item}}\",\n      \"\
+      return_type\": \"Store\"\n    }\n  ]\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5
+docs:
+  content: 'Allowed return_type: Store, Damage, Lost. Creates a draft. Copy message.name
+    into tech_transfer and submit separately.'
+  type: text/markdown

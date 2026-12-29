@@ -1,0 +1,10 @@
+info:
+  name: Technician Application
+  type: folder
+  seq: 5
+docs:
+  content: Select a Technician environment. Set tech_username and secret tech_password.
+    Run Login first. Fill task, job, item, warehouse and vehicle variables from GET
+    responses. POST requests change server data. Use requests individually. See README.md
+    for filters and examples.
+  type: text/markdown

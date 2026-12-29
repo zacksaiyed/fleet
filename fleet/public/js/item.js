@@ -277,6 +277,9 @@ frappe.ui.form.on('Item', {
 
     custom_item_type(frm) {
         const item_type = frm.doc.custom_item_type;
+        if (item_type !== "SIM") {
+            frm.set_value("custom_linked_device", "");
+        }
         if (item_type === "Services") return;
         if (item_type) {
             frm.set_value("item_group", item_type);
@@ -294,6 +297,14 @@ frappe.ui.form.on('Item', {
         generate_item_details(frm);
     },
 
+    custom_sim_type(frm) {
+        if (frm.doc.custom_sim_type !== "IOT") {
+            frm.set_value("custom_linked_device", "");
+        }
+        generate_item_details(frm);
+    },
+
+    custom_linked_device: frm => generate_item_details(frm),
     custom_serial_no: frm => generate_item_details(frm),
     custom_mobile_number: frm => generate_item_details(frm),
     custom_imei_no: frm => generate_item_details(frm),
@@ -352,7 +363,13 @@ function generate_item_details(frm) {
         ? current.extra(mainValue)
         : "";
 
-    frm.set_value("item_name", `${current.prefix} ${brandFirst} ${lastPart}`);
+    const linkedDevice = type === "SIM" && frm.doc.custom_sim_type === "IOT"
+        ? frm.doc.custom_linked_device
+        : null;
+    const prefix = linkedDevice && linkedDevice !== "GPS Device"
+        ? `${current.prefix} ${linkedDevice}`
+        : current.prefix;
+    frm.set_value("item_name", `${prefix} ${brandFirst} ${lastPart}`);
 
     set_barcode(frm, mainValue);
 }

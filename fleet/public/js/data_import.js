@@ -2,6 +2,7 @@ const fleet_item_import_fields = [
     "custom_item_type",
     "custom_brand",
     "custom_sim_type",
+    "custom_linked_device",
     "custom_country_code"
 ];
 
@@ -29,15 +30,22 @@ frappe.ui.form.on("Data Import", {
                 custom_item_type: "",
                 custom_brand: "",
                 custom_sim_type: "",
+                custom_linked_device: "",
                 custom_country_code: ""
             });
+        }
+    },
+
+    custom_sim_type(frm) {
+        if (frm.doc.custom_sim_type !== "IOT") {
+            return frm.set_value("custom_linked_device", "");
         }
     },
 
     custom_item_type(frm) {
         const values = { custom_brand: "" };
         if (frm.doc.custom_item_type !== "SIM") {
-            Object.assign(values, { custom_sim_type: "", custom_country_code: "" });
+            Object.assign(values, { custom_sim_type: "", custom_country_code: "", custom_linked_device: "" });
         }
         return frm.set_value(values);
     }

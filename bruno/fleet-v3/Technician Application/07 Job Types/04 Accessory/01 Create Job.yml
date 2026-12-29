@@ -1,0 +1,28 @@
+info:
+  name: Accessory - Create Job
+  type: http
+  seq: 1
+http:
+  method: POST
+  url: '{{tech_base_url}}/api/method/fleet.v2.task_v2.create_job_for_task'
+  headers:
+  - name: Accept
+    value: application/json
+  - name: Cookie
+    value: sid={{tech_sid}}
+  body:
+    type: json
+    data: "{\n  \"task\": \"{{tech_task}}\",\n  \"task_type\": \"Accessory\",\n  \"\
+      vehicle_number\": \"{{tech_vehicle_number}}\",\n  \"make\": \"Toyota\",\n  \"\
+      model\": \"Hilux\",\n  \"type\": \"{{tech_vehicle_type}}\",\n  \"color\": \"\
+      White\",\n  \"items\": [],\n  \"is_chargeable\": 0\n}"
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: true
+  maxRedirects: 5
+docs:
+  type: text/markdown
+  content: Create a Accessory job under tech_task. The task must allow this type.
+    For Swap, vehicle_number is the old vehicle. Set tech_job from the response before
+    updating.

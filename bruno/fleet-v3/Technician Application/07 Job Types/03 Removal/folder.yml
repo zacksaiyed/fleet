@@ -1,0 +1,9 @@
+info:
+  name: Removal
+  type: folder
+  seq: 3
+docs:
+  content: 'Use a Removal task and job. Set tech_task, tech_job and valid item/vehicle
+    variables. Create returns a job identifier: copy it to tech_job. Updates change
+    the existing job. Send each request separately.'
+  type: text/markdown
