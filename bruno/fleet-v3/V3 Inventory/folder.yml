@@ -1,9 +1,0 @@
-info:
-  name: V3 Inventory
-  type: folder
-  seq: 4
-docs:
-  content: Select a V3 environment. Set fleet_v3_username and fleet_v3_password, then
-    run Login. The GET requests use the returned session ID. Local points to the local
-    checkout; UAT and Release require the V3 code to be deployed.
-  type: text/markdown

@@ -1,7 +1,0 @@
-info:
-  name: 04 Inventory and Transfers
-  type: folder
-  seq: 4
-docs:
-  content: Technician inventory and material transfer workflow.
-  type: text/markdown

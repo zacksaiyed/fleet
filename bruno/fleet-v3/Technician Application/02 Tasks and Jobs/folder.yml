@@ -1,7 +1,0 @@
-info:
-  name: 02 Tasks and Jobs
-  type: folder
-  seq: 2
-docs:
-  content: Task responses, job changes and image uploads.
-  type: text/markdown

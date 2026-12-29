@@ -1,9 +1,0 @@
-info:
-  name: Job Types
-  type: folder
-  seq: 7
-docs:
-  content: Separate requests for each backend job type. Select a Technician environment
-    and log in. Set tech_task and tech_job for the matching type before sending. Requests
-    use the same backend APIs as Tasks and Jobs.
-  type: text/markdown

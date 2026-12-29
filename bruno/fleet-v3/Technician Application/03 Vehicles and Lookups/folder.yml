@@ -1,7 +1,0 @@
-info:
-  name: 03 Vehicles and Lookups
-  type: folder
-  seq: 3
-docs:
-  content: Vehicle search and material lookups.
-  type: text/markdown

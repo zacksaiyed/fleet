@@ -1,7 +1,0 @@
-info:
-  name: 05 Chat
-  type: folder
-  seq: 5
-docs:
-  content: Job chat history and messages.
-  type: text/markdown
