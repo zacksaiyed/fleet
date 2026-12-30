@@ -44,7 +44,7 @@ def _installation_items(vehicle, customer, company, currency, date, exchange_rat
     items = []
     seen = set()
     for row in vehicle.get("custom_vehicle_item", []):
-        if not row.item or row.item in seen or row.status != "Installed" or not cint(row.is_chargeable):
+        if row.get("serial_no") or not row.item or row.item in seen or row.status != "Installed" or not cint(row.is_chargeable):
             continue
         installation_date = row.get("date_of_installation") or row.get("date")
         if not installation_date or getdate(installation_date) > date:

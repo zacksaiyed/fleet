@@ -337,7 +337,7 @@ def sync_vehicle_component_prices(doc, method=None):
         return
     installed = {
         row.item.rstrip(" "): row for row in doc.get("custom_vehicle_item", [])
-        if row.item and row.status == "Installed"
+        if row.item and row.status == "Installed" and not row.get("serial_no")
     }
     if not installed:
         return

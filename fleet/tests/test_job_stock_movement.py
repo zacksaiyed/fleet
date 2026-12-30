@@ -121,3 +121,45 @@ class TestJobStockMovement(IntegrationTestCase):
             doc._create_stock_entries()
         self.assertFalse(frappe.db.exists("Stock Entry", {"custom_job": doc.name}))
         self.assertEqual((self.qty(self.source), self.qty(self.target)), (1, 0))
+
+    def test_accessory_transfer_moves_only_the_selected_serials(self):
+        from fleet.custom_py.accessory_units import moving_job
+
+        frappe.db.set_single_value("Stock Settings", "enable_serial_and_batch_no_for_item", 1)
+        if not frappe.db.exists("Item Group", "Panic Button"):
+            frappe.get_doc({
+                "doctype": "Item Group", "item_group_name": "Panic Button",
+                "parent_item_group": "All Item Groups", "is_group": 0,
+            }).insert()
+        code = "PB-TEST-" + frappe.generate_hash(length=8)
+        item = frappe.get_doc({
+            "doctype": "Item", "item_code": code, "item_name": code,
+            "stock_uom": "Nos", "item_group": "Panic Button", "custom_item_type": "Panic Button",
+        }).insert()
+        self.item = item.name
+        self.assertEqual(item.serial_no_series, "PB_.#####")
+        self.receipt(self.source, qty=3)
+        serials = frappe.get_all("Serial No", filters={"item_code": self.item, "warehouse": self.source},
+                                 pluck="name", order_by="name")
+        self.assertEqual(len(serials), 3)
+        for number in serials:
+            self.assertRegex(number, r"^PB_[0-9]{5,}$")
+        job = self.job([self.item, self.item])
+        for row, number in zip(job.item_installed_removed, serials[1:], strict=True):
+            row.db_set("serial_no", number)
+        job.db_set("status", "Completed")
+        token = moving_job.set(job.name)
+        try:
+            self.assertTrue(job._create_stock_entries())
+            self.assertFalse(job._create_stock_entries())
+        finally:
+            moving_job.reset(token)
+        self.assertEqual((self.qty(self.source), self.qty(self.target)), (1, 2))
+        self.assertEqual(frappe.db.get_value("Serial No", serials[0], "warehouse"), self.source)
+        self.assertCountEqual(frappe.get_all("Serial No", filters={"item_code": self.item,
+                              "warehouse": self.target}, pluck="name"), serials[1:])
+        entry = frappe.get_doc("Stock Entry", {"custom_job": job.name, "docstatus": 1})
+        self.assertEqual(len(entry.items), 2)
+        self.assertTrue(all(r.qty == 1 and r.serial_and_batch_bundle for r in entry.items))
+        self.assertFalse(frappe.db.get_value("Item", self.item, "custom_is_locked"))
+        self.assertFalse(frappe.db.get_value("Item", self.item, "custom_current_warehouse"))

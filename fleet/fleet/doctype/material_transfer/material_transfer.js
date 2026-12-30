@@ -68,6 +68,13 @@ frappe.ui.form.on("Material Transfer", {
 		set_warehouse_filters(frm);
 		set_item_query(frm);
 
+		if (
+			!frm.doc.job && frm.fields_dict.items.grid.is_editable() &&
+			frappe.meta.has_field("Material Transfer Item", "serial_no")
+		) {
+			frm.add_custom_button(__("Add Accessories"), () => show_accessory_picker(frm));
+		}
+
 		// auto-focus scan field when doc is in initiated state
 		if (frm.doc.workflow_state === "Initiated") {
 			setTimeout(() => frm.fields_dict['scan_barcode'].$input.focus(), 500);
@@ -256,7 +263,7 @@ fleet.MaterialTransfer = class MaterialTransfer extends frappe.ui.form.Controlle
 				args: { search_value: barcode },
 				callback: function (r) {
 					if (r.message && r.message.item_code) {
-						check_stock_and_add(frm, r.message.item_code);
+						check_stock_and_add(frm, r.message.item_code, r.message.serial_no);
 					} else {
 						frappe.show_alert({
 							message: __("No Item found for barcode: {0}", [barcode]),
@@ -570,6 +577,9 @@ async function set_warehouse_filters(frm) {
 // item query — only shows items with actual stock in source warehouse,
 // and excludes items already pending approval in another MT
 function set_item_query(frm) {
+	frm.set_query("serial_no", "items", (doc, cdt, cdn) => ({
+		filters: {item_code: locals[cdt][cdn].item || "", warehouse: doc.source || "", status: "Active"},
+	}));
 	frm.set_query("item", "items", function () {
 		return {
 			query: "fleet.fleet.doctype.material_transfer.material_transfer.get_items_in_warehouse",
@@ -579,6 +589,114 @@ function set_item_query(frm) {
 			},
 		};
 	});
+}
+
+
+function show_accessory_picker(frm) {
+	const {source, purpose, company} = frm.doc;
+	if (!source) return frappe.msgprint(__("Select the source warehouse first."));
+	const is_return = purpose === "Material Return";
+	let info;
+	let available = [];
+	let request = 0;
+	const dialog = new frappe.ui.Dialog({
+		title: __("Add Accessories"),
+		no_submit_on_enter: true,
+		fields: [
+			{
+				fieldname: "item", label: __("Item"), fieldtype: "Link", options: "Item", reqd: 1,
+				get_query: () => ({filters: {
+					disabled: 0, has_serial_no: 1, custom_item_type: ["in", ["Panic Button", "Immobilizer"]],
+				}}),
+				async onchange() {
+					const item = dialog.get_value("item");
+					const current = ++request;
+					info = null;
+					available = [];
+					dialog.set_value("serials", []);
+					dialog.set_value("available_qty", 0);
+					if (!item) return;
+					const {message} = await frappe.call({
+						method: "fleet.custom_py.accessory_units.transfer_options",
+						type: "GET", args: {item, warehouse: source},
+					});
+					if (current !== request || item !== dialog.get_value("item") || frm.doc.source !== source) return;
+					if (!message || message.name !== item) return;
+					info = message;
+					const used = new Set((frm.doc.items || []).map(row => row.serial_no));
+					available = info.serials.filter(serial => !used.has(serial));
+					dialog.set_value("available_qty", available.length);
+				},
+			},
+			{fieldname: "available_qty", label: __("Available Qty"), fieldtype: "Int", read_only: 1},
+			{fieldname: "qty", label: __("Qty"), fieldtype: "Float", default: 1, reqd: 1},
+			{
+				fieldname: "select_qty", label: __("Select by Qty"), fieldtype: "Button",
+				click() {
+					const qty = dialog.get_value("qty");
+					if (!Number.isSafeInteger(qty) || qty < 1 || qty > available.length) {
+						return frappe.msgprint(__("Enter a positive whole Qty within the available quantity."));
+					}
+					dialog.set_value("serials", available.slice(0, qty));
+				},
+			},
+			{
+				fieldname: "serials", label: __("Accessory Serial Numbers"), fieldtype: "MultiSelectList",
+				reqd: 1, description: __("Choose serials manually or use Select by Qty to pick the oldest serials first."),
+				get_data(txt) {
+					const search = (txt || "").trim().toLowerCase();
+					return available.filter(serial => serial.toLowerCase().includes(search))
+						.map(value => ({value, label: frappe.utils.escape_html(value), description: ""}));
+				},
+			},
+			{
+				fieldname: "return_type", label: __("Return Type"), fieldtype: "Select",
+				options: ["Store", "Damage", "Lost"], hidden: !is_return, reqd: is_return,
+			},
+		],
+		onhide: () => { request++; },
+		primary_action_label: __("Add Units"),
+		async primary_action({item, qty, serials, return_type}) {
+			if (!Number.isSafeInteger(qty) || qty < 1 || serials?.length !== qty) {
+				return frappe.msgprint(__("Enter a positive whole Qty and select exactly that many serials."));
+			}
+			const choices = new Set(available);
+			if (!info || info.name !== item || serials.some(serial => !choices.has(serial))) {
+				return frappe.msgprint(__("Select available serials for this item."));
+			}
+			const current = request;
+			let warehouse;
+			if (is_return) {
+				const result = await frappe.call({
+					method: "fleet.fleet.doctype.material_transfer.material_transfer.get_return_warehouse",
+					args: {return_type, company},
+				});
+				warehouse = result.message;
+				if (!warehouse) return frappe.msgprint(__("Configure the return warehouse first."));
+			}
+			if (
+				current !== request || frm.doc.source !== source || frm.doc.purpose !== purpose ||
+				frm.doc.company !== company || !frm.fields_dict.items.grid.is_editable() ||
+				item !== dialog.get_value("item")
+			) {
+				return frappe.msgprint(__("The transfer or item changed. Open Add Accessories again."));
+			}
+			const selected = new Set(serials);
+			if (selected.size !== qty || (frm.doc.items || []).some(row => selected.has(row.serial_no))) {
+				return frappe.msgprint(__("Each serial number can appear only once."));
+			}
+			for (const serial_no of serials) {
+				frm.add_child("items", {
+					item, serial_no, item_type: info.custom_item_type,
+					item_name: info.item_name, brand: info.brand,
+					...(is_return ? {return_type, warehouse} : {}),
+				});
+			}
+			frm.refresh_field("items");
+			dialog.hide();
+		},
+	});
+	dialog.show();
 }
 
 
@@ -600,8 +718,9 @@ function validate_source_target(frm) {
 
 
 // check stock then add item row — called after barcode scan
-function check_stock_and_add(frm, item_code) {
-	const existing = (frm.doc.items || []).find(r => r.item === item_code);
+function check_stock_and_add(frm, item_code, serial_no) {
+	const source = frm.doc.source;
+	const existing = (frm.doc.items || []).find(r => r.item === item_code && (!serial_no || r.serial_no === serial_no));
 	if (existing) {
 		frappe.show_alert({
 			message: __("Item {0} already exists in the list", [item_code]),
@@ -642,7 +761,7 @@ function check_stock_and_add(frm, item_code) {
 						return;
 					}
 
-					add_item_row(frm, item_code);
+					if (frm.doc.source === source) add_item_row(frm, item_code, serial_no, source);
 				},
 			});
 		},
@@ -651,7 +770,7 @@ function check_stock_and_add(frm, item_code) {
 
 
 // fetch item details then add child row with all values in one call
-function add_item_row(frm, item_code) {
+function add_item_row(frm, item_code, serial_no, source) {
 	frappe.db.get_value(
 		"Item",
 		item_code,
@@ -665,10 +784,14 @@ function add_item_row(frm, item_code) {
 				return;
 			}
 
+			if (frm.doc.source !== source) return;
+			const is_unit = ["Panic Button", "Immobilizer"].includes(value.custom_item_type);
+			if ((frm.doc.items || []).some(r => r.item === item_code && (!is_unit || r.serial_no === serial_no))) return;
 			const row = frappe.model.add_child(frm.doc, "Material Transfer Item", "items");
 
 			const updates = {
 				item      : item_code,
+				serial_no : is_unit ? serial_no : null,
 				item_name : value.item_name        || "",
 				brand     : value.brand            || "",
 				item_type : value.custom_item_type || "",
@@ -728,7 +851,7 @@ frappe.ui.form.on("Material Transfer Item", {
 		if (!row.item) return;
 
 		const duplicate = (frm.doc.items || []).find(r => r.item === row.item && r.name !== cdn);
-		if (duplicate) {
+		if (duplicate && !["Panic Button", "Immobilizer"].includes(row.item_type)) {
 			frappe.msgprint(__("{0} is already in the list.", [row.item]));
 			frappe.model.remove_from_locals(cdt, cdn);
 			frm.refresh_field("items");

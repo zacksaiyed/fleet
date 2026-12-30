@@ -8,7 +8,9 @@
  "field_order": [
   "installed_or_removed",
   "item",
+  "serial_no",
   "replace_against",
+  "replace_against_serial_no",
   "item_type",
   "item_name",
   "brand",
@@ -20,6 +22,25 @@
   "chargeable_reason_description"
  ],
  "fields": [
+  {
+   "fieldname": "replace_against_serial_no",
+   "fieldtype": "Link",
+   "options": "Serial No",
+   "label": "Replaced Accessory Serial No",
+   "depends_on": "eval:parent.task_type == 'Checkup' && doc.replace_against",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "serial_no",
+   "fieldtype": "Link",
+   "options": "Serial No",
+   "label": "Accessory Serial No",
+   "in_list_view": 1,
+   "search_index": 1,
+   "depends_on": "eval:in_list(['Panic Button', 'Immobilizer'], doc.item_type)",
+   "read_only": 0,
+   "no_copy": 1
+  },
   {
    "columns": 2,
    "fieldname": "item",

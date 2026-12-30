@@ -18,6 +18,8 @@ import calendar
 import json
 from typing import Any, Dict, List, Optional, Tuple, Union, Set
 from fleet.custom_py.customer_custom import BLACK_COMPANY, WHITE_COMPANY
+from fleet.custom_py import accessory_billing
+from fleet.custom_py.accessory_units import SERIES
 from fleet.custom_py.item_type_billing import is_item_charge_enabled, is_type_charge_enabled
 
 @frappe.whitelist()
@@ -864,7 +866,7 @@ def _collect_month_candidate_items(
     for row in vehicle_doc.get("custom_vehicle_item", []):
         if (
             row.status == "Installed"
-            and row.item
+            and row.item and not row.get("serial_no")
             and is_vehicle_item_eligible_for_invoice(vehicle_doc, row.item, month_end)
         ):
             row_install_date = row.get("date_of_installation") or row.date
@@ -1030,6 +1032,7 @@ def _resolve_installation_rate(
     inv_currency: str,
     usd_to_local: float,
     company: Optional[str] = None,
+    selling_item: str | None = None,
 ) -> float:
     """Resolve the customer price for the item's Item Group on its installation date."""
     item_group = frappe.db.get_value("Item", item, "item_group") if item else None
@@ -1084,7 +1087,7 @@ def _resolve_installation_rate(
     if not found or use_selling_price or not rate:
         from fleet.billing.component_prices import get_selling_price
 
-        price = get_selling_price(v_customer, item, install_date, company=company)
+        price = get_selling_price(v_customer, selling_item or item, install_date, company=company)
         rate = price.rate if price else 0
         price_currency = price.currency if price else None
 
@@ -1323,6 +1326,7 @@ def _collect_all_billing_items(
     waive_subscription: bool,
     usd_to_local: float,
     company: Optional[str] = None,
+    include_accessories: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Iterates across vehicles, billing months, and items to assemble all billing candidate items.
@@ -1354,6 +1358,7 @@ def _collect_all_billing_items(
                 pluck="item_code",
             ))
 
+        pending_accessories = accessory_billing.pending_units(vehicle_doc, invoice_end_date) if include_accessories else []
         for b_month in billing_months:
             b_y = b_month["year"]
             b_m = b_month["month"]
@@ -1361,6 +1366,38 @@ def _collect_all_billing_items(
 
             month_start = getdate(target_date)
             month_end = add_days(add_months(month_start, 1), -1)
+
+            # Process service events independently of GPS activity, advance coverage and SKU deduplication.
+            for unit in pending_accessories[:]:
+                install_date = getdate(unit.date_of_installation)
+                if install_date > month_end:
+                    continue
+                pending_accessories.remove(unit)
+                service = accessory_billing.service_for(unit.item_type)
+                v_class = get_vehicle_classification(vehicle.name, month_end)
+                mode, currency, group = _resolve_currency_and_group(billing_currency, v_class)
+                rate = _resolve_installation_rate(
+                    v_customer_id, v_customer, vehicle, unit.item, install_date, currency,
+                    usd_to_local, company=company, selling_item=service,
+                )
+                if rate <= 0:
+                    frappe.throw(_("Set an installation price for {0} before billing.").format(unit.item_type))
+                line = _build_installation_invoice_item(
+                    service, rate, vehicle, vehicle_doc, target_date, b_m, b_month["label"],
+                    v_class, int(unit.status == "Removed"),
+                )
+                line.update(
+                    custom_accessory_serial_no=unit.serial_no, custom_source_job=unit.installation_job,
+                    custom_is_subscription=0,
+                    description=_("Installation of {0} {1} on {2}").format(
+                        unit.item_type, unit.serial_no, frappe.utils.escape_html(vehicle.name)
+                    ),
+                )
+                billing_items.append({
+                    "v_customer_id": v_customer_id, "v_branch": v_branch, "tpin": tpin,
+                    "inv_currency_mode": mode, "inv_currency": currency, "inv_vehicle_group": group,
+                    "vehicle_classification": v_class, "invoice_item": line,
+                })
 
             v_last_billed = frappe.db.get_value("Vehicle", vehicle.name, "custom_last_billed_upto_date")
             month_is_covered = covered_days(advance_coverage, month_start, month_end) > 0
@@ -1388,7 +1425,7 @@ def _collect_all_billing_items(
                 for row in vehicle_doc.get("custom_vehicle_item", []):
                     installation_date = row.get("date_of_installation") or row.date
                     if (
-                        row.item and installation_date and getdate(installation_date) <= month_end
+                        row.item and not row.get("serial_no") and installation_date and getdate(installation_date) <= month_end
                         and cint(row.is_chargeable)
                     ):
                         covered_vehicle_items.add(row.item)
@@ -1403,6 +1440,8 @@ def _collect_all_billing_items(
                 v_class = get_device_classification(vehicle.name, classification_group, month_end)
                 inv_currency_mode, inv_currency, inv_vehicle_group = _resolve_currency_and_group(billing_currency, v_class)
                 item_type = frappe.db.get_value("Item", item, "custom_item_type")
+                if item_type in SERIES:
+                    continue
                 is_sim = (item_type or "").strip().casefold() == "sim"
                 if not (is_type_charge_enabled(item_type, "installation") or is_type_charge_enabled(item_type, "subscription")):
                     continue
@@ -1593,8 +1632,17 @@ def _build_fleet_json_structures(inv: Any, invoice_start_date: Any) -> None:
 
         if is_inst:
             v_name = getattr(item_row, "custom_vehicle", None) or reg_no
+            serial = item_row.get("custom_accessory_serial_no")
+            job = item_row.get("custom_source_job")
             v_inst_date = None
-            if v_name and frappe.db.exists("Vehicle", v_name):
+            if serial and job:
+                installed = frappe.db.get_value("Vehicle Item", {
+                    "parent": v_name, "serial_no": serial, "installation_job": job,
+                }, ["item", "date_of_installation"], as_dict=True)
+                if installed:
+                    item_code = installed.item
+                    v_inst_date = str(installed.date_of_installation)
+            elif v_name and frappe.db.exists("Vehicle", v_name):
                 v_item_dates = frappe.db.get_all(
                     "Vehicle Item",
                     filters={"parent": v_name, "item": item_code},
@@ -1630,6 +1678,8 @@ def _build_fleet_json_structures(inv: Any, invoice_start_date: Any) -> None:
             item_type_val = item_details.get("custom_item_type") or frappe.db.get_value("Item", item_code, "item_group") or ""
 
             installation_json_data.append({
+                **({"serial_no": serial, "job": job} if serial else {}),
+                "qty": item_row.get("qty") or 1,
                 "license_plate": reg_no,
                 "item_type": item_type_val,
                 "code": item_code,
@@ -2110,7 +2160,7 @@ def update_vehicle_billed_status_on_submit(doc, vehicles=None, default_billing_d
             continue
 
         item_code = (item.get("item_code") or "").strip()
-        if item_code and cint(item.get("custom_is_installation")):
+        if item_code and cint(item.get("custom_is_installation")) and not item.get("custom_accessory_serial_no"):
             vehicle_items_map.setdefault(v, set()).add(item_code)
 
         item_month = item.get("custom_billing_month")
@@ -2675,7 +2725,17 @@ def get_default_billing_start_date(customer_id: str) -> Optional[Any]:
 
     for v in vehicles:
         v_doc = frappe.get_doc("Vehicle", v.name)
+        events = None
         for row in v_doc.get("custom_vehicle_item", []):
+            if row.get("serial_no"):
+                if events is None:
+                    events = accessory_billing.invoiced_events(v.name)
+                if (row.installation_job, row.serial_no) in events or not row.is_chargeable:
+                    continue
+                if row.date_of_installation:
+                    installed = getdate(row.date_of_installation)
+                    earliest_date = min(earliest_date, installed) if earliest_date else installed
+                continue
             if (
                 row.status == "Installed"
                 and (row.get("date_of_installation") or row.date)
@@ -2853,8 +2913,14 @@ def refresh_paid_billing_flags(doc, method=None):
     refresh_related_summaries(invoice_names)
     for vehicle_name in sorted(vehicles):
         vehicle = frappe.get_doc("Vehicle", vehicle_name)
+        paid_events = None
         for row in vehicle.get("custom_vehicle_item", []):
-            billed = is_item_billed_in_other_submitted_invoice(vehicle_name, row.item, paid_only=True)
+            if row.get("serial_no"):
+                if paid_events is None:
+                    paid_events = accessory_billing.invoiced_events(vehicle_name, paid_only=True)
+                billed = (row.installation_job, row.serial_no) in paid_events
+            else:
+                billed = is_item_billed_in_other_submitted_invoice(vehicle_name, row.item, paid_only=True)
             frappe.db.set_value("Vehicle Item", row.name, "billed", int(billed), update_modified=False)
         _update_subscription_billed_status(vehicle_name)
 

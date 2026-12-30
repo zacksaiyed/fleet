@@ -18,6 +18,7 @@ def _resolve_job_name(name=None, job_name=None):
 _JOB_VEHICLE_KEYS = ("vehicle_number", "make", "model", "color", "type", "done_comment", "completion_comment", "hold_comment")
 _ITEM_ROW_KEYS = (
 	"item",
+	"serial_no",
 	"item_type",
 	"item_name",
 	"brand",
@@ -29,6 +30,7 @@ _ITEM_ROW_KEYS = (
 	"chargeable_reason_description",
 	"custom_device_id",
 	"replace_against",
+	"replace_against_serial_no",
 )
 
 
@@ -170,7 +172,9 @@ def _apply_items_section(job_doc, items_payload: dict):
 					row.set(key, patch[key])
 			break
 
-	for new_row in items_payload.get("create") or []:
+	from fleet.custom_py.accessory_units import expand_serial_rows
+
+	for new_row in expand_serial_rows(items_payload.get("create") or []):
 		child = job_doc.append("item_installed_removed", {})
 		for key in _ITEM_ROW_KEYS:
 			if key in new_row and new_row[key] is not None:

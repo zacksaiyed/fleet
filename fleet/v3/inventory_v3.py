@@ -2,6 +2,7 @@
 
 import frappe
 
+from fleet.custom_py.accessory_units import warehouse_serials
 from fleet.v2.inventory_v2 import _get_auth, _get_tech_warehouse
 
 
@@ -21,6 +22,18 @@ def get_job(job: str) -> dict:
         return _job_error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
     enrich_job_items(details)
     return {"status": "success", "job": details}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_vehicle_details(vehicle_number: str, task: str, task_type: str) -> dict:
+    """Use the same task assignment, customer and vehicle checks as V2."""
+    from fleet.v2.task_v2 import get_vehicle_details as vehicle_details
+    from fleet.v3.job_details import vehicle_asset_groups
+
+    result = vehicle_details(vehicle_number, task, task_type)
+    if result.get("status") == "success":
+        result["installed_items"] = vehicle_asset_groups(result.get("installed_items", []))
+    return result
 
 
 def _job_error(status: int, code: str, message: str) -> dict:
@@ -154,7 +167,7 @@ def _warehouse_inventory(employee: str) -> dict:
     ))
 
     rows = frappe.db.sql(
-        """SELECT item.item_group AS item_type,
+        """SELECT item.item_group AS item_type, item.custom_item_type,
                   item_type.icon, item.name AS item_code, item.item_name, item.brand,
                   item.custom_sim_type, item.custom_linked_device, bin.actual_qty AS qty
            FROM `tabBin` bin
@@ -166,6 +179,11 @@ def _warehouse_inventory(employee: str) -> dict:
            ORDER BY item.item_group, item.item_name, item.name""",
         (warehouse, installation_groups), as_dict=True,
     )
+    # Serial policy follows Item Type even when both accessories share one Item Group.
+    serials = warehouse_serials(warehouse, [
+        {"item_code": row.item_code, "item_type": row.custom_item_type or row.item_type}
+        for row in rows
+    ])
     groups = {}
     sim_groups = set()
     iot_groups = set()
@@ -174,6 +192,8 @@ def _warehouse_inventory(employee: str) -> dict:
         if label not in groups:
             groups[label] = {"item_type": label, "icon": row.icon, "total_qty": 0, "items": []}
         item = {key: row[key] for key in ("item_code", "item_name", "brand", "qty")}
+        if row.item_code in serials:
+            item["serial_nos"] = serials[row.item_code]
         if row.item_type == "SIM":
             sim_groups.add(label)
             if row.custom_sim_type == "IOT":

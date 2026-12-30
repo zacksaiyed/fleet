@@ -191,13 +191,24 @@
 frappe.ui.form.on('Item', {
 
     refresh(frm) {
-        if (!frm.doc.__islocal) {
-            _load_tracking_timeline(frm);
+        if (frm.is_new()) return;
+        if (["Panic Button", "Immobilizer"].includes(frm.doc.custom_item_type)) {
+            if (frappe.model.can_read("Serial No")) {
+                frm.add_custom_button(__("Accessory Serial Numbers"), () => {
+                    frappe.set_route("List", "Serial No", {item_code: frm.doc.name});
+                });
+            }
+            return;
         }
+        _load_tracking_timeline(frm);
     },
 
     custom_item_type(frm) {
         const item_type = frm.doc.custom_item_type;
+        const series = {"Panic Button": "PB_.#####", "Immobilizer": "IM-.###"};
+        if (frm.is_new() && series[item_type]) {
+            frm.set_value({is_stock_item: 1, has_serial_no: 1, serial_no_series: series[item_type], is_sales_item: 0});
+        }
         if (item_type !== "SIM") {
             frm.set_value("custom_linked_device", "");
         }

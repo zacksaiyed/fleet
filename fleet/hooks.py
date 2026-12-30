@@ -272,6 +272,8 @@ doc_events = {
         "on_update": "fleet.custom_py.billing_subscription_rate.on_setting_update"
     },
 
+    "Stock Entry": {"before_cancel": "fleet.custom_py.accessory_units.prevent_job_stock_cancel"},
+    "Serial and Batch Bundle": {"validate": "fleet.custom_py.accessory_units.validate_bundle"},
     "Item": {
         "before_insert": "fleet.override.item.generate_item_details",
         "before_validate": "fleet.override.item.set_item_group_from_type",
@@ -317,6 +319,7 @@ doc_events = {
         "validate": [
             "fleet.custom_py.sales_order_advance.prepare_invoice",
             "fleet.custom_py.billing.clear_installation_rate_codes",
+            "fleet.custom_py.accessory_billing.validate_invoice",
             "fleet.custom_py.billing.process_sales_invoice_vehicle_logic",
             "fleet.custom_py.advance_outstanding.update_summary"
         ],

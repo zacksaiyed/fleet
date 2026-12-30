@@ -8,6 +8,7 @@
  "field_order": [
   "item_type",
   "installation_charge",
+  "installation_service_item",
   "subscription_charge",
   "local1",
   "local0",
@@ -17,6 +18,15 @@
   "usd_currency"
  ],
  "fields": [
+  {
+   "fieldname": "installation_service_item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Installation Service Item",
+   "depends_on": "eval:in_list(['Panic Button', 'Immobilizer'], doc.item_type)",
+   "mandatory_depends_on": "eval:in_list(['Panic Button', 'Immobilizer'], doc.item_type)",
+   "link_filters": "[[\"Item\",\"is_stock_item\",\"=\",0],[\"Item\",\"is_sales_item\",\"=\",1],[\"Item\",\"disabled\",\"=\",0]]"
+  },
   {
    "fieldname": "item_type",
    "fieldtype": "Link",

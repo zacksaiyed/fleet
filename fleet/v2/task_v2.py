@@ -1,3 +1,4 @@
+from fleet.custom_py.accessory_units import SERIES, expand_serial_rows, job_options, warehouse_serials, whole_item_filter
 from fleet.custom_py.warehouse_company import global_stock_company
 import re
 import json
@@ -651,7 +652,7 @@ def get_job(job: str) -> dict:
     if not job_doc:
         return _error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
 
-    item_fields = ["name", "item", "item_name", "item_type", "brand", "installed_or_removed"]
+    item_fields = ["name", "item", "serial_no", "replace_against_serial_no", "item_name", "item_type", "brand", "installed_or_removed"]
     try:
         physical_cols = {col[0] for col in frappe.db.sql("DESCRIBE `tabJob Item`")}
     except Exception:
@@ -670,7 +671,7 @@ def get_job(job: str) -> dict:
 	# swap item fetch
     swap_items = frappe.db.get_all("Swap Items",
 		filters={"parent": job_doc.name},
-		fields=["item_name", "item_type", "items", "brand","source"],
+		fields=["item_name", "item_type", "items", "brand","source", "serial_no"],
 		order_by="idx asc",
 	)
     # fetch icons for all item types in one query
@@ -688,12 +689,12 @@ def get_job(job: str) -> dict:
         "Dashcam":     "custom_dashcam_unique_number",
     }
 
-    swap_item_codes = {str(s.get("items")).strip() for s in swap_items if s.get("items")}
+    swap_item_codes = {(str(s.get("items")).strip(), s.get("serial_no") or None) for s in swap_items if s.get("items")}
 
     removal_items = frappe.db.get_all(
         "Removal Items",
         filters={"parent": job_doc.name},
-        fields=["name", "item", "item_name", "item_type", "brand", "destination", "warehouse", "removal_reason"],
+        fields=["name", "item", "serial_no", "item_name", "item_type", "brand", "destination", "warehouse", "removal_reason"],
         order_by="idx asc",
     )
 
@@ -730,10 +731,10 @@ def get_job(job: str) -> dict:
             }
         groups[key]["total_qty"] += 1
 
-        destination = "new vehicle" if (r.item and str(r.item).strip() in swap_item_codes) else "my assets"
+        destination = "new vehicle" if (r.item and (str(r.item).strip(), r.get("serial_no") or None) in swap_item_codes) else "my assets"
         if job_doc.task_type == "Removal":
             dest_from_removal = next(
-                (ri.get("destination") for ri in removal_items if ri.get("item") == r.item),
+                (ri.get("destination") for ri in removal_items if ri.get("item") == r.item and (ri.get("serial_no") or None) == (r.get("serial_no") or None)),
                 None
             )
             if dest_from_removal:
@@ -744,6 +745,7 @@ def get_job(job: str) -> dict:
         item_row = {
             "name":                r.name,
             "item_code":           r.item,
+            **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
             "item_name":           r.item_name,
             "brand":               r.brand,
             "installed_or_removed": r.installed_or_removed,
@@ -784,6 +786,8 @@ def get_job(job: str) -> dict:
                 replaced_items_list.append({
                     "old_asset": rep_against or "",
                     "new_asset": r.item or "",
+                    **({"new_serial_no": r.serial_no} if r.get("serial_no") else {}),
+                    **({"old_serial_no": r.replace_against_serial_no} if r.get("replace_against_serial_no") else {}),
                     "item_type": r.item_type or "",
                     "ischargeable": 1 if r.get("is_chargeable") else 0,
                     "chargeable_reason": r.get("chargeable_reason") or "",
@@ -801,19 +805,21 @@ def get_job(job: str) -> dict:
                     "parent": vehicle_num,
                     "status": "Installed",
                 },
-                fields=["item", "item_type"],
+                fields=["item", "item_type", "serial_no"],
             )
 
             job_item_codes = {r.item for r in items if r.item}
             job_replaced_against = {r.get("replace_against") or r.get("replaced_item") for r in items if (r.get("replace_against") or r.get("replaced_item"))}
             touched_items = job_item_codes | job_replaced_against
 
+            touched_serials = {r.serial_no for r in items}
             for vi in vehicle_items:
-                if not vi.item or vi.item in touched_items:
+                if not vi.item or (vi.serial_no in touched_serials if vi.serial_no else vi.item in touched_items):
                     continue
                 item_type = vi.item_type or frappe.db.get_value("Item", vi.item, "custom_item_type") or ""
                 old_asset_list.append({
                     "item": vi.item,
+                    **({"serial_no": vi.serial_no} if vi.serial_no else {}),
                     "item_type": item_type,
                 })
 
@@ -861,6 +867,20 @@ def get_job(job: str) -> dict:
         response["job"]["chargeable_reason_description"] = job_doc.chargeable_reason_description or ""
 
     return response
+
+
+@frappe.whitelist(methods=["GET"])
+def get_job_accessories(job: str) -> dict:
+    """Serial choices for the signed-in technician. No client-supplied warehouse."""
+    employee, err = _get_auth()
+    if err:
+        return err
+    if not frappe.db.exists("Job", {"name": job, "assigned_technician": employee}):
+        return _error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
+    doc = frappe.get_doc("Job", job)
+    if doc.assigned_technician != employee:
+        return _error(404, "NOT_FOUND", "Job not found or you are not assigned to it.")
+    return {"status": "success", "job_type": doc.task_type, **job_options(doc)}
 
 
 @frappe.whitelist()
@@ -1069,7 +1089,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 i.custom_sim_type,
                 i.custom_sensor_unique_number,
                 i.custom_temperature_serial_number,
-                i.custom_dashcam_unique_number
+                i.custom_dashcam_unique_number, vi.serial_no
 
             FROM `tabVehicle Item` vi
 
@@ -1101,7 +1121,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
         )
 
         old_to_new_codes = {
-            row.items
+            (row.items, row.serial_no or None)
             for row in (full_job.items or [])
             if (
                 row.items
@@ -1113,6 +1133,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
 
             item_row = {
                 "item": r.item,
+                **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
                 "item_name": r.item_name,
                 "item_type": r.item_type,
                 "brand": r.brand,
@@ -1120,7 +1141,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 # Tells Flutter where the old asset is currently mapped.
                 "move_to": (
                     "New Vehicle"
-                    if r.item in old_to_new_codes
+                    if (r.item, r.serial_no or None) in old_to_new_codes
                     else "My Assets"
                 ),
 
@@ -1153,7 +1174,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
         if warehouse:
 
             technician_rows = frappe.db.sql(
-                """
+                f"""
                 SELECT
                     i.name AS item,
                     i.item_name,
@@ -1197,7 +1218,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                       JOIN `tabJob` j
                           ON j.name = ji.parent
 
-                      WHERE ji.item = i.name
+                      WHERE ji.item = i.name {whole_item_filter("Job Item")}
                         AND ji.installed_or_removed = 'Installed'
                         AND j.status NOT IN (
                             'Cancelled',
@@ -1215,7 +1236,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                       JOIN `tabMaterial Transfer` mt
                           ON mt.name = mti.parent
 
-                      WHERE mti.item = i.name
+                      WHERE mti.item = i.name {whole_item_filter("Material Transfer Item")}
                         AND mt.source = %(warehouse)s
                         AND mt.workflow_state = 'Approval Pending'
                         AND mt.docstatus < 2
@@ -1243,9 +1264,12 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 )
             }
 
+            serials = warehouse_serials(warehouse, technician_rows, job=job_doc)
             for r in technician_rows:
-
+                if r.item in serials and not serials[r.item]:
+                    continue
                 item_row = {
+                    **({"serial_nos": serials[r.item]} if r.item in serials else {}),
                     "item": r.item,
                     "item_name": r.item_name,
                     "item_type": r.item_type,
@@ -1369,7 +1393,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 i.custom_sim_type,
                 i.custom_sensor_unique_number,
                 i.custom_temperature_serial_number,
-                i.custom_dashcam_unique_number
+                i.custom_dashcam_unique_number, vi.serial_no
 
             FROM `tabVehicle Item` vi
 
@@ -1408,6 +1432,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
 
             item_row = {
                 "item": r.item,
+                **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
                 "item_name": r.item_name,
                 "item_type": r.item_type,
                 "brand": r.brand,
@@ -1427,6 +1452,9 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 item_row
             )
 
+        # Reinstalled serials must come from technician stock. Keep legacy options for other devices.
+        items = [row for row in items if row.get("item_type") not in SERIES]
+        items.extend(job_options(frappe.get_doc("Job", job))["technician"])
         return {
             "status": "success",
             "job_type": task_type,
@@ -1491,7 +1519,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
             }
 
         rows = frappe.db.sql(
-            """
+            f"""
             SELECT
                 i.name AS item,
                 i.item_name,
@@ -1535,7 +1563,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                   JOIN `tabJob` j
                       ON j.name = ji.parent
 
-                  WHERE ji.item = i.name
+                  WHERE ji.item = i.name {whole_item_filter("Job Item")}
                     AND ji.installed_or_removed = 'Installed'
                     AND j.status NOT IN (
                         'Cancelled',
@@ -1553,7 +1581,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                   JOIN `tabMaterial Transfer` mt
                       ON mt.name = mti.parent
 
-                  WHERE mti.item = i.name
+                  WHERE mti.item = i.name {whole_item_filter("Material Transfer Item")}
                     AND mt.source = %(warehouse)s
                     AND mt.workflow_state = 'Approval Pending'
                     AND mt.docstatus < 2
@@ -1569,10 +1597,13 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
             as_dict=True,
         )
 
+        serials = warehouse_serials(warehouse, rows, job=job_doc)
         for r in rows:
-
+            if r.item in serials and not serials[r.item]:
+                continue
             item_row = {
                 "item": r.item,
+                **({"serial_nos": serials[r.item]} if r.item in serials else {}),
                 "item_name": r.item_name,
                 "item_type": r.item_type,
                 "brand": r.brand,
@@ -1659,7 +1690,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
                 i.custom_sim_type,
                 i.custom_sensor_unique_number,
                 i.custom_temperature_serial_number,
-                i.custom_dashcam_unique_number
+                i.custom_dashcam_unique_number, vi.serial_no
 
             FROM `tabVehicle Item` vi
 
@@ -1684,6 +1715,7 @@ def get_job_item_options(job: str, direction: str = None) -> dict:
 
             item_row = {
                 "item": r.item,
+                **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
                 "item_name": r.item_name,
                 "item_type": r.item_type,
                 "brand": r.brand,
@@ -1831,7 +1863,7 @@ def get_vehicle_details(vehicle_number: str, task: str, task_type: str) -> dict:
     raw_items = frappe.db.get_all(
         "Vehicle Item",
         filters={"parent": vehicle_number, "status": "Installed"},
-        fields=["item", "item_type", "date"],
+        fields=["item", "item_type", "date", "serial_no"],
         order_by="item_type asc, date desc",
     )
 
@@ -1877,6 +1909,7 @@ def get_vehicle_details(vehicle_number: str, task: str, task_type: str) -> dict:
         item_row = {
             "item_code": r.item,
             "item_name": master.get("item_name"),
+            **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
             "brand":     master.get("brand"),
             "date":      str(r.date or ""),
         }
@@ -2693,13 +2726,13 @@ def update_job(
                 "status": "Installed",
             },
             fields=[
-                "item",
+                "item", "serial_no",
                 "item_type",
             ],
         )
 
         old_vehicle_map = {
-            row.item: row
+            (row.item, row.serial_no or None): row
             for row in old_vehicle_rows
             if row.item
         }
@@ -2723,7 +2756,7 @@ def update_job(
             if row.source == "Old Vehicle":
 
                 existing_old_vehicle_items.append({
-                    "item": row.items,
+                    "item": row.items, "serial_no": row.serial_no,
                     "item_type": row.item_type,
                     "source": "Old Vehicle",
                 })
@@ -2731,7 +2764,7 @@ def update_job(
             elif row.source == "Technician":
 
                 existing_technician_items.append({
-                    "item": row.items,
+                    "item": row.items, "serial_no": row.serial_no,
                     "item_type": row.item_type,
                     "source": "Technician",
                 })
@@ -2749,7 +2782,7 @@ def update_job(
             # Clear old removal rows and rebuild.
             job_doc.item_installed_removed = []
 
-            for row in parsed_mapping:
+            for row in expand_serial_rows(parsed_mapping):
 
                 if not isinstance(row, dict):
                     return _error(
@@ -2782,16 +2815,18 @@ def update_job(
                         f"'My Assets' or 'New Vehicle'."
                     )
 
-                if item_code in seen_mapping:
+                serial = row.get("serial_no") or None
+                key = (item_code, serial)
+                if key in seen_mapping:
                     return _error(
                         400,
                         "DUPLICATE_ITEM",
                         f"Item {item_code} appears more than once."
                     )
 
-                seen_mapping.add(item_code)
+                seen_mapping.add(key)
 
-                if item_code not in old_vehicle_map:
+                if key not in old_vehicle_map:
                     return _error(
                         422,
                         "ITEM_NOT_ON_OLD_VEHICLE",
@@ -2818,9 +2853,7 @@ def update_job(
                     )
 
                 item_type = (
-                    old_vehicle_map[
-                        item_code
-                    ].item_type
+                    old_vehicle_map[key].item_type
                     or item_data.custom_item_type
                 )
 
@@ -2828,7 +2861,7 @@ def update_job(
                 job_doc.append(
                     "item_installed_removed",
                     {
-                        "item": item_code,
+                        "item": item_code, "serial_no": serial,
                         "item_name": item_data.item_name,
                         "item_type": item_type,
                         "brand": item_data.brand,
@@ -2840,7 +2873,7 @@ def update_job(
                 if move_to == "New Vehicle":
 
                     old_to_new_items.append({
-                        "item": item_code,
+                        "item": item_code, "serial_no": serial,
                         "item_type": item_type,
                         "source": "Old Vehicle",
                     })
@@ -2860,7 +2893,7 @@ def update_job(
 
             seen_new = set()
 
-            for row in parsed_new_assets:
+            for row in expand_serial_rows(parsed_new_assets):
 
                 if isinstance(row, str):
                     item_code = row
@@ -2881,17 +2914,19 @@ def update_job(
                         "Every new asset requires an item code."
                     )
 
-                if item_code in seen_new:
+                serial = (row.get("serial_no") or None) if isinstance(row, dict) else None
+                key = (item_code, serial)
+                if key in seen_new:
                     return _error(
                         400,
                         "DUPLICATE_ITEM",
                         f"Item {item_code} appears more than once."
                     )
 
-                seen_new.add(item_code)
+                seen_new.add(key)
 
                 # Already belongs to old vehicle
-                if item_code in old_vehicle_codes:
+                if key in old_vehicle_codes:
                     return _error(
                         422,
                         "OLD_VEHICLE_ITEM",
@@ -2941,7 +2976,7 @@ def update_job(
                     )
 
                 technician_items.append({
-                    "item": item_code,
+                    "item": item_code, "serial_no": serial,
                     "item_type":
                         item_data.custom_item_type,
                     "source": "Technician",
@@ -2981,7 +3016,8 @@ def update_job(
 
         for row in final_items:
 
-            if row["item"] in seen_final:
+            key = (row["item"], row.get("serial_no") or None)
+            if key in seen_final:
                 return _error(
                     400,
                     "DUPLICATE_ITEM",
@@ -2989,9 +3025,7 @@ def update_job(
                     f"in new vehicle items."
                 )
 
-            seen_final.add(
-                row["item"]
-            )
+            seen_final.add(key)
 
         # REBUILD ITEMS TABLE
         # IMPORTANT:
@@ -3025,6 +3059,7 @@ def update_job(
 
                         "items":
                             row["item"],
+                        "serial_no": row.get("serial_no"),
 
                         "item_type":
                             (
@@ -3123,6 +3158,7 @@ def update_job(
                 "item":
                     row.items,
 
+                "serial_no": row.serial_no,
                 "source":
                     row.source,
 
@@ -3147,6 +3183,7 @@ def update_job(
                 "item":
                     row.item,
 
+                "serial_no": row.serial_no,
                 "installed_or_removed":
                     row.installed_or_removed,
 
@@ -3457,7 +3494,7 @@ def update_job(
                 if r.item
             }
 
-        for row in set_items:
+        for row in expand_serial_rows(set_items):
 
             if not isinstance(
                 row,
@@ -3481,16 +3518,18 @@ def update_job(
                     "Each item row must have an 'item'."
                 )
 
-            if item_code in seen_items:
+            serial = row.get("serial_no")
+            if serial is not None and not isinstance(serial, str):
+                return _error(400, "INVALID_PARAMS", "serial_no must be a string.")
+            key = (item_code, serial or None)
+            if key in seen_items:
                 return _error(
                     400,
                     "DUPLICATE_ITEM",
                     f"Item {item_code} appears more than once."
                 )
 
-            seen_items.add(
-                item_code
-            )
+            seen_items.add(key)
 
             fetched = frappe.db.get_value(
                 "Item",
@@ -3531,6 +3570,11 @@ def update_job(
                         dest = "Technician"
                         dest_wh = job_doc.technician_warehouse
 
+            # A company-owned accessory returns to technician custody on removal.
+            if job_doc.task_type == "Removal" and serial and fetched.custom_item_type in SERIES:
+                dest = "Technician"
+                dest_wh = job_doc.technician_warehouse
+
             # For Removal jobs: only items that have a destination are added
             if job_doc.task_type == "Removal" and not dest:
                 continue
@@ -3539,7 +3583,7 @@ def update_job(
 
             if job_doc.task_type == "Re-Installation":
 
-                if item_code in reinstallation_vehicle_items:
+                if not serial and item_code in reinstallation_vehicle_items:
                     return _error(
                         422,
                         "ITEM_ON_VEHICLE",
@@ -3593,6 +3637,8 @@ def update_job(
                     "brand":
                         fetched.brand,
 
+                    "serial_no": serial,
+                    "replace_against_serial_no": row.get("replace_against_serial_no"),
                     "installed_or_removed":
                         inst_or_rem,
 
@@ -3651,6 +3697,7 @@ def update_job(
                 job_doc.append(
                     "removal_items",
                     {
+                        "serial_no": serial,
                         "item":
                             item_code,
 
@@ -3745,7 +3792,11 @@ def update_job(
 
             # 1. Add/Update new_asset as Installed, set replace_against = old_asset, set is_chargeable
             is_checkup = job_doc.task_type == "Checkup"
-            existing_new = next((r for r in job_doc.item_installed_removed if r.item == new_asset), None)
+            new_serial = r_item.get("new_serial_no") or None
+            old_serial = r_item.get("old_serial_no") or None
+            existing_new = next((r for r in job_doc.item_installed_removed if r.item == new_asset and (r.serial_no or None) == new_serial), None)
+            if new_serial and existing_new:
+                return _error(422, "DUPLICATE_ITEM", "Each replacement unit must be distinct.")
             if existing_new:
                 existing_new.installed_or_removed = "Installed"
                 existing_new.replace_against = old_asset if is_checkup else None
@@ -3762,7 +3813,7 @@ def update_job(
                 job_doc.append(
                     "item_installed_removed",
                     {
-                        "item": new_asset,
+                        "item": new_asset, "serial_no": new_serial, "replace_against_serial_no": old_serial,
                         "item_name": new_item_data.item_name,
                         "item_type": item_type_val,
                         "brand": new_item_data.brand,
@@ -3776,7 +3827,9 @@ def update_job(
 
             # 2. Mark old_asset as Removed
             if old_asset:
-                existing_old = next((r for r in job_doc.item_installed_removed if r.item == old_asset), None)
+                existing_old = next((r for r in job_doc.item_installed_removed if r.item == old_asset and (r.serial_no or None) == old_serial), None)
+                if old_serial and existing_old:
+                    return _error(422, "DUPLICATE_ITEM", "Each removed unit must be distinct.")
                 if existing_old:
                     existing_old.installed_or_removed = "Removed"
                     existing_old.replace_against = None
@@ -3793,7 +3846,7 @@ def update_job(
                     job_doc.append(
                         "item_installed_removed",
                         {
-                            "item": old_asset,
+                            "item": old_asset, "serial_no": old_serial,
                             "item_name": old_item_data.get("item_name"),
                             "item_type": old_item_data.get("custom_item_type") or r_item.get("item_type"),
                             "brand": old_item_data.get("brand"),
@@ -3809,7 +3862,7 @@ def update_job(
                     job_doc.task_type != "Re-Installation"
                     and hasattr(job_doc, "removal_items")
                 ):
-                    existing_rem = next((r for r in (job_doc.removal_items or []) if r.item == old_asset), None)
+                    existing_rem = next((r for r in (job_doc.removal_items or []) if r.item == old_asset and (r.serial_no or None) == old_serial), None)
                     if not existing_rem:
                         old_item_data = frappe.db.get_value(
                             "Item",
@@ -3820,7 +3873,7 @@ def update_job(
                         job_doc.append(
                             "removal_items",
                             {
-                                "item": old_asset,
+                                "item": old_asset, "serial_no": old_serial,
                                 "item_name": old_item_data.get("item_name"),
                                 "item_type": old_item_data.get("custom_item_type") or r_item.get("item_type"),
                                 "brand": old_item_data.get("brand"),
@@ -3925,25 +3978,26 @@ def update_job(
 
     if hasattr(job_doc, "removal_items") and job_doc.removal_items:
         job_item_removal_map = {
-            r.item: getattr(r, "removal_reason", None)
+            (r.item, r.get("serial_no")): getattr(r, "removal_reason", None)
             for r in (job_doc.item_installed_removed or [])
             if getattr(r, "removal_reason", None)
         }
         response["removal_items"] = [
             {
                 "item": r.item,
+                **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
                 "item_name": r.item_name,
                 "item_type": r.item_type,
                 "brand": r.brand,
                 "destination": r.destination,
                 "warehouse": r.warehouse,
-                "removal_reason": (getattr(r, "removal_reason", None) or job_item_removal_map.get(r.item)) if (job_doc.task_type == "Removal" and r.destination == "Customer") else None,
+                "removal_reason": (getattr(r, "removal_reason", None) or job_item_removal_map.get((r.item, r.get("serial_no")))) if (job_doc.task_type == "Removal" and r.destination == "Customer") else None,
             }
             for r in job_doc.removal_items
         ]
 
     if hasattr(job_doc, "item_installed_removed") and job_doc.item_installed_removed:
-        rem_dest_map = {r.item: r.destination for r in (job_doc.removal_items or []) if r.item} if job_doc.task_type == "Removal" else {}
+        rem_dest_map = {(r.item, r.get("serial_no")): r.destination for r in (job_doc.removal_items or []) if r.item} if job_doc.task_type == "Removal" else {}
         response["item_installed_removed"] = [
             {
                 "item": r.item,
@@ -3951,10 +4005,12 @@ def update_job(
                 "item_type": r.item_type,
                 "brand": r.brand,
                 "installed_or_removed": r.installed_or_removed,
-                "destination": (getattr(r, "destination", None) or rem_dest_map.get(r.item)) if job_doc.task_type == "Removal" else None,
+                **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
+                "destination": (getattr(r, "destination", None) or rem_dest_map.get((r.item, r.get("serial_no")))) if job_doc.task_type == "Removal" else None,
                 "replace_against": getattr(r, "replace_against", None),
+                **({"replace_against_serial_no": r.replace_against_serial_no} if r.get("replace_against_serial_no") else {}),
                 "replace_item": getattr(r, "replace_against", None),
-                "removal_reason": getattr(r, "removal_reason", None) if (job_doc.task_type == "Removal" and (getattr(r, "destination", None) == "Customer" or rem_dest_map.get(r.item) == "Customer")) else None,
+                "removal_reason": getattr(r, "removal_reason", None) if (job_doc.task_type == "Removal" and (getattr(r, "destination", None) == "Customer" or rem_dest_map.get((r.item, r.get("serial_no"))) == "Customer")) else None,
                 "is_chargeable": getattr(r, "is_chargeable", 0),
                 "chargeable_reason": getattr(r, "chargeable_reason", None),
                 "chargeable_reason_description": getattr(r, "chargeable_reason_description", None),

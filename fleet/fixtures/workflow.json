@@ -212,6 +212,24 @@
     "allowed": "Support Team",
     "allow_self_approval": 1,
     "condition": "doc.purpose == \"Technician to Customer\" and doc.job and frappe.db.get_value(\"Job\", doc.job, \"status\") == \"Completed\" and frappe.db.get_value(\"Job\", doc.job, \"technician_warehouse\") == doc.source and frappe.db.get_value(\"Job\", doc.job, \"customer_warehouse\") == doc.target"
+   },
+   {
+    "doctype": "Workflow Transition",
+    "state": "Initiated",
+    "action": "Transfer Material",
+    "next_state": "Approval Pending",
+    "allowed": "Support Team",
+    "allow_self_approval": 1,
+    "condition": "doc.purpose == \"Customer to Technician\" and doc.job and frappe.db.get_value(\"Job\", {\"name\": doc.job, \"task_type\": \"Removal\", \"status\": \"Completed\", \"customer_warehouse\": doc.source, \"technician_warehouse\": doc.target}, \"name\") and frappe.db.get_value(\"Material Transfer Item\", {\"parent\": doc.name, \"serial_no\": [\"is\", \"set\"]}, \"name\")"
+   },
+   {
+    "doctype": "Workflow Transition",
+    "state": "Approval Pending",
+    "action": "Approve",
+    "next_state": "Approved",
+    "allowed": "Support Team",
+    "allow_self_approval": 1,
+    "condition": "doc.purpose == \"Customer to Technician\" and doc.job and frappe.db.get_value(\"Job\", {\"name\": doc.job, \"task_type\": \"Removal\", \"status\": \"Completed\", \"customer_warehouse\": doc.source, \"technician_warehouse\": doc.target}, \"name\") and frappe.db.get_value(\"Material Transfer Item\", {\"parent\": doc.name, \"serial_no\": [\"is\", \"set\"]}, \"name\")"
    }
   ],
   "workflow_data": null,

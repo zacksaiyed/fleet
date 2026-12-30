@@ -3,7 +3,9 @@ import frappe
 
 def set_item_group_from_type(doc, method=None):
 	from fleet.custom_py.sim_linked_device import validate_linked_device
+	from fleet.custom_py.accessory_units import configure_item
 
+	configure_item(doc)
 	validate_linked_device(doc)
 	if doc.get("custom_item_type") == "Services":
 		if doc.get("is_stock_item"):

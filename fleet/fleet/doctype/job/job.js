@@ -7,15 +7,123 @@ frappe.dom.set_style(`
 	}
 `);
 
+function is_unit_accessory(row) {
+	return ["Panic Button", "Immobilizer"].includes(row.item_type);
+}
+
+function job_accessory_actions(type) {
+	const actions = [];
+	if (["Installation", "Accessory", "Checkup", "Re-Installation", "Swap"].includes(type)) {
+		actions.push({value: "install", label: __("Install from technician stock"), source: "technician"});
+	}
+	if (["Checkup", "Removal", "Swap"].includes(type)) {
+		actions.push({value: "remove", label: __("Return to technician"), source: "vehicle"});
+	}
+	if (type === "Swap") {
+		actions.push({value: "reuse", label: __("Move to new vehicle"), source: "vehicle"});
+	}
+	return actions;
+}
+
+function add_job_accessories(frm, action, item, serials) {
+	const used = new Set([...(frm.doc.item_installed_removed || []), ...(frm.doc.items || [])]
+		.map(row => row.serial_no).filter(Boolean));
+	const allowed = new Set(item?.serial_nos || []);
+	if (!item || !is_unit_accessory(item) || !serials?.length ||
+		new Set(serials).size !== serials.length || serials.some(n => !allowed.has(n) || used.has(n))) {
+		frappe.msgprint(__("Select distinct available serial numbers that are not already on the job."));
+		return false;
+	}
+	const swap = frm.doc.task_type === "Swap";
+	for (const serial_no of serials) {
+		const fields = {
+			serial_no, item_type: item.item_type, item_name: item.item_name, brand: item.brand,
+		};
+		if (action !== "install") {
+			const removal = {...fields, item: item.item, installed_or_removed: "Removed", is_chargeable: 0};
+			if (frm.doc.task_type === "Removal") {
+				removal.destination = "Technician";
+				frm.add_child("removal_items", {
+					...fields, item: item.item, destination: "Technician", warehouse: frm.doc.technician_warehouse,
+				});
+			}
+			frm.add_child("item_installed_removed", removal);
+		}
+		if (swap && action !== "remove") {
+			frm.add_child("items", {
+				...fields, items: item.item, source: action === "reuse" ? "Old Vehicle" : "Technician",
+			});
+		} else if (action === "install") {
+			frm.add_child("item_installed_removed", {
+				...fields, item: item.item, installed_or_removed: "Installed",
+				is_chargeable: ["Installation", "Accessory"].includes(frm.doc.task_type) ? 1 : (frm.doc.is_chargeable || 0),
+			});
+		}
+	}
+	frm.refresh_field("item_installed_removed");
+	if (swap) frm.refresh_field("items");
+	if (frm.doc.task_type === "Removal") frm.refresh_field("removal_items");
+	return true;
+}
+
+async function show_job_accessories(frm) {
+	const doc = frm.doc;
+	const context = () => [doc.name, doc.task_type, doc.status, doc.vehicle_number,
+		doc.customer, doc.assigned_technician, doc.technician_warehouse, doc.customer_warehouse].join("|");
+	const initial = context();
+	const actions = job_accessory_actions(doc.task_type);
+	const {message} = await frappe.call({
+		method: "fleet.custom_py.accessory_units.get_job_accessories",
+		type: "GET", args: {job: doc.name}, freeze: true,
+	});
+	if (!message || frm.doc !== doc || initial !== context()) return;
+	const used = new Set([...(doc.item_installed_removed || []), ...(doc.items || [])].map(r => r.serial_no));
+	const choices = actions.flatMap(action => (message[action.source] || []).map(item => ({
+		action, item: {...item, serial_nos: item.serial_nos.filter(n => !used.has(n))},
+	}))).filter(choice => choice.item.serial_nos.length);
+	if (!choices.length) return frappe.msgprint(__("No available accessory serials for this job."));
+	const dialog = new frappe.ui.Dialog({
+		title: __("Select Accessories"), no_submit_on_enter: true,
+		fields: [
+			{
+				fieldname: "choice", label: __("Action and Item"), fieldtype: "Select", reqd: 1,
+				options: choices.map(({action, item}, i) => ({
+					value: String(i + 1),
+					label: frappe.utils.escape_html([action.label, item.item_type, item.item].join(" · ")),
+				})),
+				onchange: () => dialog.set_value("serials", []),
+			},
+			{
+				fieldname: "serials", label: __("Serial Numbers"), fieldtype: "MultiSelectList", reqd: 1,
+				get_data(txt) {
+					const item = choices[Number(dialog.get_value("choice")) - 1]?.item;
+					const filter = (txt || "").trim().toLowerCase();
+					return (item?.serial_nos || []).filter(n => n.toLowerCase().includes(filter));
+				},
+			},
+		],
+		primary_action_label: __("Add Selected"),
+		primary_action({choice, serials}) {
+			if (frm.doc !== doc || initial !== context()) {
+				return frappe.msgprint(__("Job details changed. Open Select Accessories again."));
+			}
+			const selected = choices[Number(choice) - 1];
+			if (selected && add_job_accessories(frm, selected.action.value, selected.item, serials)) dialog.hide();
+		},
+	});
+	dialog.show();
+}
+
 frappe.ui.form.on("Job Item", {
 	item(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
+		if (!row.item || !is_unit_accessory(row)) row.serial_no = null;
 		if (!row.item) return;
 
 		if (
 			frm.doc.task_type !== "Re-Installation"
 			&& ["In Progress", "In Review"].includes(frm.doc.status)
-			&& row.item
+			&& row.item && !is_unit_accessory(row)
 			&& row.installed_or_removed === "Installed"
 		) {
 			set_item_lock(row.item, true);
@@ -24,7 +132,7 @@ frappe.ui.form.on("Job Item", {
 		const duplicate = (frm.doc.item_installed_removed || []).find(
 			r => r.item === row.item && r.name !== cdn
 		);
-		if (duplicate) {
+		if (duplicate && !is_unit_accessory(row)) {
 			frappe.show_alert({ message: __("{0} is already added.", [row.item_name || row.item]), indicator: "red" }, 5);
 			frappe.model.remove_from_locals(cdt, cdn);
 			frm.refresh_field("item_installed_removed");
@@ -34,7 +142,7 @@ frappe.ui.form.on("Job Item", {
 		// Cross-job check for normal installations.
 		// Re-Installation intentionally reuses an item already installed on this vehicle.
 		if (
-			row.installed_or_removed !== "Removed"
+			!is_unit_accessory(row) && row.installed_or_removed !== "Removed"
 			&& frm.doc.task_type !== "Re-Installation"
 		) {
 			frappe.call({
@@ -89,7 +197,7 @@ frappe.ui.form.on("Job Item", {
 		if (
 			frm.doc.task_type !== "Re-Installation"
 			&& ["In Progress", "In Review"].includes(frm.doc.status)
-			&& row.item
+			&& row.item && !is_unit_accessory(row)
 			&& row.installed_or_removed === "Installed"
 		) {
 			frappe.db.set_value(
@@ -164,7 +272,7 @@ frappe.ui.form.on("Job Item", {
 			);
 			if (!already_removed) {
 				frappe.db.get_value("Item", old_item, ["name", "item_name", "custom_item_type", "brand"], (item_data) => {
-					if (item_data) {
+					if (item_data && locals[cdt][cdn]?.replace_against === old_item) {
 						const rem = frm.add_child("item_installed_removed");
 						rem.item = old_item;
 						rem.item_name = item_data.item_name || "";
@@ -200,7 +308,7 @@ frappe.ui.form.on("Removal Items", {
 			frappe.model.set_value(cdt, cdn, "removal_reason", "");
 		}
 		if (frm.doc.item_installed_removed) {
-			const item_row = frm.doc.item_installed_removed.find(r => r.item === row.item);
+			const item_row = frm.doc.item_installed_removed.find(r => r.item === row.item && (r.serial_no || "") === (row.serial_no || ""));
 			if (item_row) {
 				frappe.model.set_value(item_row.doctype, item_row.name, "destination", row.destination);
 				if (row.destination !== "Customer") {
@@ -213,7 +321,7 @@ frappe.ui.form.on("Removal Items", {
 		const row = locals[cdt][cdn];
 		if (!row) return;
 		if (frm.doc.item_installed_removed) {
-			const item_row = frm.doc.item_installed_removed.find(r => r.item === row.item);
+			const item_row = frm.doc.item_installed_removed.find(r => r.item === row.item && (r.serial_no || "") === (row.serial_no || ""));
 			if (item_row) {
 				frappe.model.set_value(item_row.doctype, item_row.name, "removal_reason", row.removal_reason || "");
 			}
@@ -229,7 +337,7 @@ frappe.ui.form.on("Job Item", {
 			frappe.model.set_value(cdt, cdn, "removal_reason", "");
 		}
 		if (frm.doc.removal_items) {
-			const rem_row = frm.doc.removal_items.find(r => r.item === row.item);
+			const rem_row = frm.doc.removal_items.find(r => r.item === row.item && (r.serial_no || "") === (row.serial_no || ""));
 			if (rem_row) {
 				frappe.model.set_value(rem_row.doctype, rem_row.name, "destination", row.destination);
 				const wh = frm.doc.task_type === "Removal"
@@ -246,7 +354,7 @@ frappe.ui.form.on("Job Item", {
 		const row = locals[cdt][cdn];
 		if (!row) return;
 		if (frm.doc.removal_items) {
-			const rem_row = frm.doc.removal_items.find(r => r.item === row.item);
+			const rem_row = frm.doc.removal_items.find(r => r.item === row.item && (r.serial_no || "") === (row.serial_no || ""));
 			if (rem_row) {
 				frappe.model.set_value(rem_row.doctype, rem_row.name, "removal_reason", row.removal_reason || "");
 			}
@@ -484,6 +592,14 @@ frappe.ui.form.on("Job", {
 			go_to_chat(frm);
 		});
 
+		for (const table of ["items", "item_installed_removed", "removal_items"]) {
+			frm.set_query("serial_no", table, (doc, cdt, cdn) => {
+				const row = locals[cdt][cdn];
+				const from_customer = table === "removal_items" || row.installed_or_removed === "Removed" || row.source === "Old Vehicle";
+				const warehouse = from_customer ? doc.customer_warehouse : doc.technician_warehouse;
+				return {filters: {item_code: row.item || row.items || "", warehouse: warehouse || "", status: "Active"}};
+			});
+		}
 		frm.set_query("item", "item_installed_removed", function (doc, cdt, cdn) {
 			const row = locals[cdt][cdn];
 			const task_type = (doc.task_type || "").trim();
@@ -534,6 +650,9 @@ frappe.ui.form.on("Job", {
 			return {};
 		});
 
+		frm.set_query("replace_against_serial_no", "item_installed_removed", (doc, cdt, cdn) => ({
+			filters: {item_code: locals[cdt][cdn].replace_against || "", warehouse: doc.customer_warehouse || "", status: "Active"},
+		}));
 		frm.set_query("replace_against", "item_installed_removed", function (doc, cdt, cdn) {
 			const row = locals[cdt][cdn];
 			if (doc.task_type === "Checkup" && (!row || row.installed_or_removed === "Installed")) {
@@ -622,6 +741,14 @@ frappe.ui.form.on("Job", {
 				});
 			}
 			frm.refresh_fields();
+		}
+
+		const accessory_grid = frm.doc.task_type === "Swap" ? "items" : "item_installed_removed";
+		if (["Pending", "In Progress", "On Hold", "In Review"].includes(status) &&
+			job_accessory_actions(frm.doc.task_type).length &&
+			frm.fields_dict[accessory_grid]?.grid?.is_editable() &&
+			frappe.meta.has_field("Job Item", "serial_no")) {
+			frm.add_custom_button(__("Select Accessories"), () => show_job_accessories(frm));
 		}
 
 		// SUPPORT TEAM + TECHNICIAN
@@ -1186,6 +1313,7 @@ function render_vehicle_items(frm) {
 					<td>${index + 1}</td>
 					<td>${frappe.utils.escape_html(row.item_type || "")}</td>
 					<td>${frappe.utils.escape_html(row.item || "")}</td>
+					<td>${frappe.utils.escape_html(row.serial_no || "")}</td>
 					<td>${frappe.utils.escape_html(row.status || "")}</td>
 					<td>${row.date ? frappe.datetime.str_to_user(row.date) : ""}</td>
 				</tr>
@@ -1200,6 +1328,7 @@ function render_vehicle_items(frm) {
 							<th style="width: 60px;">No.</th>
 							<th>Item Type</th>
 							<th>Item</th>
+							<th>${__("Serial No")}</th>
 							<th>Status</th>
 							<th>Date</th>
 						</tr>

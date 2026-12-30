@@ -89,7 +89,7 @@ def get_advance_items(customer: str, company: str, currency: str, transaction_da
     exchange = flt(frappe.db.get_single_value("Fleet Billing Settings", "usd_to_local"))
     rows = _collect_all_billing_items(
         list(vehicle_docs.values()), vehicle_docs, {customer: customer_doc}, customer_doc, None,
-        billing_months, start, end, True, True, False, exchange, company,
+        billing_months, start, end, True, True, False, exchange, company, include_accessories=False,
     )
     items = []
     key = pricing_key(customer, company, currency, start, months)
@@ -240,6 +240,8 @@ def check_invoice_overlap(doc, method=None):
     for row in doc.items:
         if (not row.get("custom_vehicle") or row.get("custom_waived")
                 or row.get("custom_billing_decision") in ("Waived", "Non Chargeable", "Under Warranty")):
+            continue
+        if row.get("custom_accessory_serial_no"):
             continue
         if row.get("custom_is_installation") and is_item_billed_in_other_submitted_invoice(
             row.custom_vehicle, row.item_code, exclude_invoice_name=doc.name, include_drafts=True,

@@ -22,13 +22,13 @@ def get_job_response(job: str, employee: str) -> dict | None:
         return None
 
     items = _child_rows('Job Item', job, [
-        'name', 'item', 'item_name', 'item_type', 'brand', 'installed_or_removed',
-        'replace_against', 'destination', 'removal_reason', 'is_chargeable',
+        'name', 'item', 'serial_no', 'item_name', 'item_type', 'brand', 'installed_or_removed',
+        'replace_against', 'replace_against_serial_no', 'destination', 'removal_reason', 'is_chargeable',
         'chargeable_reason', 'chargeable_reason_description',
     ])
-    swaps = _child_rows('Swap Items', job, ['item_name', 'item_type', 'items', 'brand', 'source'])
+    swaps = _child_rows('Swap Items', job, ['item_name', 'item_type', 'items', 'brand', 'source', 'serial_no'])
     removals = _child_rows('Removal Items', job, [
-        'name', 'item', 'item_name', 'item_type', 'brand', 'destination', 'warehouse', 'removal_reason',
+        'name', 'item', 'serial_no', 'item_name', 'item_type', 'brand', 'destination', 'warehouse', 'removal_reason',
     ])
     if details.task_type == 'Removal':
         reasons = {row.item: row.removal_reason for row in items if row.removal_reason}
@@ -87,18 +87,19 @@ def _item_groups(details: dict, items: list[dict], swaps: list[dict], removals: 
         'Item', filters={'name': ['in', sorted(codes)]}, fields=['name', *selected_fields],
     ) if codes else []
     masters = {row.name: row for row in masters}
-    swap_codes = {str(row.get('items')).strip() for row in swaps if row.get('items')}
-    destinations = {row.item: row.destination for row in reversed(removals)}
+    swap_codes = {(str(row.get('items')).strip(), row.get('serial_no') or None) for row in swaps if row.get('items')}
+    destinations = {(row.item, row.get('serial_no') or None): row.destination for row in reversed(removals)}
     groups = {}
     for row in items:
         label = row.item_type or 'Uncategorized'
         group = groups.setdefault(label, {'item_type': label, 'icon': icons.get(label), 'total_qty': 0, 'items': []})
-        destination = 'new vehicle' if row.item and str(row.item).strip() in swap_codes else 'my assets'
+        destination = 'new vehicle' if row.item and (str(row.item).strip(), row.get('serial_no') or None) in swap_codes else 'my assets'
         if details.task_type == 'Removal':
-            destination = destinations.get(row.item) or row.destination or destination
+            destination = destinations.get((row.item, row.get('serial_no') or None)) or row.destination or destination
         replacement = row.replace_against
         item = {
             'name': row.name, 'item_code': row.item, 'item_name': row.item_name, 'brand': row.brand,
+            **({'serial_no': row.serial_no} if row.get('serial_no') else {}),
             'installed_or_removed': row.installed_or_removed, 'destination': destination,
             'replace_against': replacement, 'replace_item': replacement,
             'is_chargeable': row.is_chargeable or 0,
@@ -116,6 +117,8 @@ def _item_groups(details: dict, items: list[dict], swaps: list[dict], removals: 
 def _replacements(items: list[dict]) -> list[dict]:
     return [{
         'old_asset': row.replace_against or '', 'new_asset': row.item or '',
+        **({'new_serial_no': row.serial_no} if row.get('serial_no') else {}),
+        **({'old_serial_no': row.replace_against_serial_no} if row.get('replace_against_serial_no') else {}),
         'item_type': row.item_type or '', 'ischargeable': 1 if row.is_chargeable else 0,
         'chargeable_reason': row.chargeable_reason or '',
         'reason_description': row.chargeable_reason_description or '',
@@ -127,12 +130,13 @@ def _old_assets(vehicle_number: str | None, items: list[dict]) -> list[dict]:
     if not vehicle:
         return []
     touched = {row.item for row in items if row.item} | {row.replace_against for row in items if row.replace_against}
+    touched_serials = {row.get('serial_no') for row in items}
     assets = frappe.get_all(
-        'Vehicle Item', filters={'parent': vehicle, 'status': 'Installed'}, fields=['item', 'item_type'],
+        'Vehicle Item', filters={'parent': vehicle, 'status': 'Installed'}, fields=['item', 'item_type', 'serial_no'],
     )
     codes = {row.item for row in assets if row.item and not row.item_type}
     types = dict(frappe.get_all(
         'Item', filters={'name': ['in', sorted(codes)]}, fields=['name', 'custom_item_type'], as_list=True,
     )) if codes else {}
-    return [{'item': row.item, 'item_type': row.item_type or types.get(row.item) or ''}
-            for row in assets if row.item and row.item not in touched]
+    return [{'item': row.item, **({'serial_no': row.serial_no} if row.get('serial_no') else {}), 'item_type': row.item_type or types.get(row.item) or ''}
+            for row in assets if row.item and (row.serial_no not in touched_serials if row.get('serial_no') else row.item not in touched)]

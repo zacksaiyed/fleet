@@ -88,7 +88,7 @@ def link_generated_invoice_orders(doc):
         "custom_advance_so_detail": ["in", [row.name for _, row in sources]], "docstatus": ["<", 2],
     }, pluck="custom_advance_so_detail"))
     for row in doc.items:
-        if row.get("sales_order") or row.get("custom_advance_sales_order") or not row.get("custom_vehicle"):
+        if row.get("custom_accessory_serial_no") or row.get("sales_order") or row.get("custom_advance_sales_order") or not row.get("custom_vehicle"):
             continue
         candidates = [(order, source) for order, source in sources
                       if source.name not in used and order_row_matches(row, source, match_rate=False)]

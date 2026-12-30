@@ -8,6 +8,7 @@ Baseline on 2026-12-30. Start Codex in `apps/fleet` or below it. The surrounding
 | How do jobs, billing, stock, chat and imports reach ERPNext? | [Business workflows](workflows.md) |
 | What needs attention and how do we verify a fix? | [Security, reliability and performance backlog](review.md) |
 | What can run safely and what was actually checked? | [Operations, test baseline and handoff](operations.md) |
+| How should Panic Buttons and Immobilizers be tracked? | [Accessory setup, billing and acceptance checks](accessory-tracking.md) |
 | Which evidence governs changes? | [Reference register and decisions](references.md) |
 
 ## Boundaries verified from local source

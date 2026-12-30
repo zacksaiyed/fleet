@@ -63,6 +63,9 @@ class FleetBillingSettings(Document):
 			frappe.throw(_("Default VAT Rate must be between 0 and 100."))
 
 	def validate_item_type_rules(self):
+		from fleet.custom_py.accessory_billing import validate_rule
+		from fleet.custom_py.accessory_units import SERIES
+
 		seen = set()
 		for row in self.get("item_type_billing_rules", []):
 			if any(not isfinite(flt(row.get(field))) or flt(row.get(field)) < 0
@@ -77,4 +80,6 @@ class FleetBillingSettings(Document):
 			if group:
 				row.installation_charge = group.custom_is_installation
 				row.subscription_charge = group.custom_is_subscription
+			if row.item_type in SERIES:
+				validate_rule(row)
 			seen.add((row.item_type or "").casefold())

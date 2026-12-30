@@ -51,6 +51,9 @@ def validate_vehicle(doc, method=None):
                         row.custom_device_id = item_data.get("custom_mac_id")
     # --- YAHAN TAK ---
 
+    from fleet.custom_py.accessory_units import validate_vehicle as validate_accessories
+
+    validate_accessories(doc)
     _remove_duplicate_vehicle_items(doc)
     _check_installed_items_exist(doc)
     _check_item_not_installed_elsewhere(doc)
@@ -111,7 +114,7 @@ def _check_installed_items_exist(doc):
 def _check_item_not_installed_elsewhere(doc):
     """Block save if an Installed item is already Installed in another vehicle."""
     for row in doc.get("custom_vehicle_item") or []:
-        if row.status != "Installed" or not row.item:
+        if row.status != "Installed" or not row.item or row.get("serial_no"):
             continue
 
         other_vehicle = frappe.db.get_value(
@@ -133,7 +136,7 @@ def _remove_duplicate_vehicle_items(doc):
     seen = set()
     unique_rows = []
     for row in rows:
-        key = (row.item, row.status)
+        key = (row.item, row.status, row.get("serial_no"), row.get("installation_job"))
         if row.item and key in seen:
             continue
         if row.item:
