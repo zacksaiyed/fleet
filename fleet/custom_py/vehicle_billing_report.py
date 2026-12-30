@@ -1,5 +1,3 @@
-from fleet.api.error_handling import handle_api_errors
-
 """Bulk vehicle inventory and submitted subscription invoice export."""
 
 from io import BytesIO
@@ -8,8 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, today
 
-from fleet.custom_py.sim_activity import get_sim_classifications
-
+from fleet.api.error_handling import handle_api_errors
+from fleet.custom_py.vehicle_export_classification import active_iot_groups
 
 VEHICLE_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "Item Code", "Classification", "Installed On", "Last Activity Date", "Item Type"]
 ACTIVITY_HEADERS = ["Customer ID", "Customer Name", "Vehicle", "SIM Item", "Last Activity Date", "Activity Detail ID", "Activity Import ID", "Classification", "Local Last Activity Date", "CB Last Activity Date"]
@@ -38,7 +36,7 @@ def download_report(from_date: str | None = None, to_date: str | None = None, cu
     from openpyxl.cell import WriteOnlyCell
     from openpyxl.utils import get_column_letter
 
-    vehicles, billing, _activities = _collect_rows(from_date, to_date, customer)
+    vehicles, billing, _activities = _collect_rows(from_date, to_date, customer, include_activities=False)
     vehicles, errors = _split_vehicle_rows(vehicles)
     workbook = Workbook(write_only=True)
     for title, headers, rows in (
@@ -86,7 +84,7 @@ def _split_vehicle_rows(rows):
     return valid, errors
 
 
-def _collect_rows(from_date=None, to_date=None, customer=None):
+def _collect_rows(from_date=None, to_date=None, customer=None, include_activities=True):
     invoice_filters = {"docstatus": 1}
     if from_date and to_date:
         start, end = getdate(from_date), getdate(to_date)
@@ -112,12 +110,13 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
     if not vehicle_names:
         return [], [], []
     sim_rows = _batch_rows(
-        "Vehicle Item", "parent", vehicle_names, ignore_permissions=True, filters={ "parenttype": "Vehicle", "parentfield": "custom_vehicle_item", "item_type": "SIM", "status": "Installed"},
-        fields=["parent", "item", "date_of_installation", "date"], order_by="idx asc",
+        "Vehicle Item", "parent", vehicle_names, ignore_permissions=True, filters={ "parenttype": "Vehicle", "parentfield": "custom_vehicle_item", "item_type": "SIM"},
+        fields=["parent", "item", "status", "date_of_installation", "date_of_removal", "date"], order_by="idx asc",
     )
     sim_by_vehicle = {}
     for row in sim_rows:
-        sim_by_vehicle.setdefault(row.parent, []).append(row)
+        if row.status == "Installed":
+            sim_by_vehicle.setdefault(row.parent, []).append(row)
     gps_rows = _batch_rows(
         "Vehicle Item", "parent", vehicle_names, ignore_permissions=True,
         filters={"parenttype": "Vehicle", "parentfield": "custom_vehicle_item",
@@ -133,8 +132,16 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
         filters={},
         fields=["name", "customer", "vehicle", "item", "last_activity_date", "vehicle_activity", "classification"],
         order_by="last_activity_date desc, name asc",
+    ) if include_activities else []
+    codes = sorted({row.item for row in activity_rows + sim_rows + gps_rows if row.item})
+    item_rows = _batch_rows(
+        "Item", "name", codes, ignore_permissions=True, filters={},
+        fields=["name", "item_group", "custom_item_type", "custom_sim_type", "custom_linked_device"],
     )
-    classes = get_sim_classifications([row.item for row in activity_rows + sim_rows if row.item])
+    item_map = {row.name: row for row in item_rows}
+    classes = {row.name: {"LOCAL": "Local", "IOT": "CB", "CB": "CB"}.get(
+        (row.custom_sim_type or "").upper(), "") for row in item_rows if row.custom_item_type == "SIM"}
+    iot_groups = active_iot_groups(sim_rows, item_map, to_date or today())
     permitted_customers = {vehicle.name: vehicle.custom_customer for vehicle in vehicles}
     for row in activity_rows:
         if row.customer != permitted_customers.get(row.vehicle):
@@ -143,6 +150,11 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
             classification = classes.get(row.item)
             if classification:
                 activity_by_class.setdefault((row.vehicle, classification), row.last_activity_date)
+    latest_by_vehicle = {}
+    for (vehicle_name, _kind), activity_date in activity_by_class.items():
+        previous = latest_by_vehicle.get(vehicle_name)
+        if not previous or getdate(activity_date) > getdate(previous):
+            latest_by_vehicle[vehicle_name] = activity_date
     activities = []
     for row in activity_rows:
         if row.customer != permitted_customers.get(row.vehicle):
@@ -156,14 +168,13 @@ def _collect_rows(from_date=None, to_date=None, customer=None):
         rows = gps_by_vehicle.get(vehicle.name)
         sim_classes = {classes.get(row.item) for row in sim_by_vehicle.get(vehicle.name, [])}
         classification = " / ".join(kind for kind in ("Local", "CB") if kind in sim_classes)
-        activity_dates = [date for (name, _), date in activity_by_class.items() if name == vehicle.name]
-        last_activity = max(activity_dates, key=getdate) if activity_dates else None
+        last_activity = latest_by_vehicle.get(vehicle.name)
         if not rows:
             inventory.append(prefix + [None, classification or None, None, last_activity, None])
         for row in rows or []:
-            from fleet.custom_py.device_sim import get_device_classification_on_date, get_device_group
-
-            kind = get_device_classification_on_date(vehicle.name, get_device_group(row.item), to_date or today())
+            item = item_map.get(row.item)
+            group = ((item.item_group or item.custom_item_type) if item else row.item_type) or ""
+            kind = "CB" if group.casefold() in iot_groups.get(vehicle.name, set()) else "LOCAL"
             inventory.append(prefix + [row.item, "CB" if kind == "CB" else "Local",
                                        row.date_of_installation or row.date, None, row.item_type])
     invoices = _batch_rows(

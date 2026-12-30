@@ -163,3 +163,36 @@ class TestVehicleBillingReport(IntegrationTestCase):
         self.assertIn("Installed GPS item", errors[empty_vehicle][-1])
         self.assertIn("GPS installation date", errors[empty_vehicle][-1])
         self.assertTrue(all(row[7] is None for row in errors.values()))
+
+    def test_bulk_iot_classification_matches_device_rules_without_queries(self):
+        from fleet.custom_py.device_sim import get_device_classification_on_date
+        from fleet.custom_py.vehicle_export_classification import active_iot_groups
+
+        sim = self.key + "-IOT"
+        frappe.get_doc({"doctype": "Item", "name": sim, "item_code": sim, "item_name": sim,
+                        "custom_item_type": "SIM", "custom_sim_type": "IOT",
+                        "custom_linked_device": "GPS Device"}).db_insert()
+        frappe.get_doc({"doctype": "Vehicle Item", "parent": self.vehicle, "parenttype": "Vehicle",
+                        "parentfield": "custom_vehicle_item", "item": sim, "item_type": "SIM",
+                        "status": "Removed", "date_of_installation": "2026-01-10",
+                        "date_of_removal": "2026-02-10"}).db_insert()
+        rows = frappe.get_all("Vehicle Item", filters={"parent": self.vehicle}, fields=[
+            "parent", "item", "status", "date_of_installation", "date_of_removal", "date"])
+        items = {sim: frappe.get_doc("Item", sim)}
+        for day in ("2026-01-01", "2026-01-10", "2026-02-09", "2026-02-10"):
+            expected = get_device_classification_on_date(self.vehicle, "GPS Device", day)
+            with self.assertQueryCount(0):
+                groups = active_iot_groups(rows, items, day)
+                actual = "CB" if "gps device" in groups.get(self.vehicle, set()) else "LOCAL"
+                self.assertEqual(actual, expected)
+                self.assertNotIn("dashcam", groups.get(self.vehicle, set()))
+
+    def test_download_inventory_matches_report_without_loading_activity_rows(self):
+        from fleet.custom_py.vehicle_billing_report import _collect_rows
+
+        full = _collect_rows(customer=self.customer)
+        download = _collect_rows(customer=self.customer, include_activities=False)
+        self.assertTrue(full[2])
+        self.assertEqual(download[2], [])
+        self.assertEqual(download[0], full[0])
+        self.assertEqual(download[1], full[1])
