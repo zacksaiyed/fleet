@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fleet Access Review"
+  short_description: "Check Fleet permissions, APIs and query costs"
+  default_prompt: "Use $fleet-access-review to review the requested Fleet change and specify acceptance checks."

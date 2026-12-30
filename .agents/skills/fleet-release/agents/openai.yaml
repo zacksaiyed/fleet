@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fleet Release"
+  short_description: "Plan Fleet tests, migrations and deployment checks"
+  default_prompt: "Use $fleet-release to review the requested Fleet change and specify acceptance checks."

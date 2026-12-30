@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fleet Transactions"
+  short_description: "Trace Fleet stock, jobs, invoicing and payments"
+  default_prompt: "Use $fleet-transactions to trace the affected workflow and plan regression checks."

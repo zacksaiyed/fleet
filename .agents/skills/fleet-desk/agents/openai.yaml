@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fleet Desk"
+  short_description: "Trace forms, reports and client-side checks"
+  default_prompt: "Use $fleet-desk to review the requested Fleet change and specify acceptance checks."
