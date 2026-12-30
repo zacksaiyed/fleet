@@ -1,3 +1,15 @@
+function fleet_installation_qty(items) {
+    return (items || []).reduce((total, row) => {
+        if (!Number(row.custom_is_installation) || Number(row.custom_waived) || !(Number(row.rate) > 0)) return total;
+        return total + Number(row.qty || 0);
+    }, 0);
+}
+
+function refresh_installation_qty(frm) {
+    const wrapper = frm.fields_dict.custom_installation_table_html?.wrapper;
+    if (wrapper) $(wrapper).find(".fleet-installation-qty").text(fleet_installation_qty(frm.doc.items));
+}
+
 frappe.ui.form.on('Sales Invoice', {
 
     // ==============================================================
@@ -212,6 +224,7 @@ frappe.ui.form.on('Sales Invoice', {
                     .color-indicator { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; border: 1px solid #d1d8dd; }
                 </style>
                 <h4 style="font-weight: bold; margin-bottom: 10px; color: #333;">Installation</h4>
+                <p>${__("Total Installation Qty")} <strong class="fleet-installation-qty">${fleet_installation_qty(frm.doc.items)}</strong></p>
                 ${item_type_datalist}
                 <div class="inst-grid-wrapper">
                     <table class="inst-grid">
@@ -220,6 +233,8 @@ frappe.ui.form.on('Sales Invoice', {
                                 <th style="min-width: 120px;">License Plate</th>
                                 <th style="min-width: 100px;">Item Type</th>
                                 <th style="min-width: 120px;">Code</th>
+                                <th>${__("Serial No")}</th>
+                                <th>${__("Qty")}</th>
                                 <th style="min-width: 100px;">Brand</th>
                                 <th style="min-width: 100px;">Model</th>
                                 <th style="min-width: 140px;">Installation Charges</th>
@@ -255,7 +270,7 @@ frappe.ui.form.on('Sales Invoice', {
 
                 tbody.find('tr').each(function (idx) {
                     let global_idx = ($(this).data('index') !== undefined) ? $(this).data('index') : ((window.inst_current_page - 1) * page_size + idx);
-                    let row_obj = {};
+                    let row_obj = {...current_saved[global_idx]};
                     $(this).find('.inst-input').each(function () {
                         let col = $(this).data('col');
                         let val = $(this).attr('type') === 'checkbox' ? ($(this).is(':checked') ? 1 : 0) : $(this).val();
@@ -342,6 +357,8 @@ frappe.ui.form.on('Sales Invoice', {
                             </td>
                             <td><input type="text" class="inst-input" data-col="item_type" value="${data.item_type || ''}" list="item-type-list" placeholder="Item Type" autocomplete="off" readonly tabindex="-1"></td>
                             <td><input type="text" class="inst-input" data-col="code" value="${data.code || ''}" placeholder="Item Code" readonly tabindex="-1"></td>
+                            <td>${frappe.utils.escape_html(data.serial_no || "")}</td>
+                            <td>${Number(data.qty || 1)}</td>
                             <td><input type="text" class="inst-input" data-col="brand" value="${data.brand || ''}" placeholder="Brand" readonly tabindex="-1"></td>
                             <td><input type="text" class="inst-input" data-col="model" value="${data.model || ''}" placeholder="Model" readonly tabindex="-1"></td>
                             <td style="position: relative; background-color: ${inst_bg};">
@@ -377,6 +394,9 @@ frappe.ui.form.on('Sales Invoice', {
                             </td>
                         </tr>
                     `);
+                    if (data.serial_no) {
+                        row.find(".inst-checkbox, .inst-amount, .inst-decision-radio, [data-col='active']").prop("disabled", true);
+                    }
                     tbody.append(row);
                 });
 
@@ -1313,6 +1333,10 @@ frappe.ui.form.on('Sales Invoice', {
 // 6. CHILD TABLE EVENTS (GLOBAL RATE CONTROL FOR INSTALLATION & SUBSCRIPTION)
 // ==============================================================
 frappe.ui.form.on('Sales Invoice Item', {
+    qty: refresh_installation_qty,
+    rate: refresh_installation_qty,
+    items_remove: refresh_installation_qty,
+    custom_waived: refresh_installation_qty,
     async custom_rate_code(frm, cdt, cdn) {
         const row = frappe.get_doc(cdt, cdn);
         const rate_code = row.custom_rate_code;
@@ -1325,7 +1349,7 @@ frappe.ui.form.on('Sales Invoice Item', {
         const old_final = flt(row.custom_final_rate);
         const ratio = old_original > 0 ? old_final / old_original : 1;
         const response = await frappe.call({
-            method: "fleet.api.billing.get_invoice_rate_code_price",
+            method: "fleet.custom_py.billing.get_invoice_rate_code_price",
             args: { invoice: frm.doc.name, item: row.name, rate_code },
         });
         if (row.custom_rate_code !== rate_code) return;
@@ -1848,7 +1872,7 @@ function render_advance_outstanding_summary(frm) {
     }
     const invoice = frm.doc.name;
     frappe.call({
-        method: "fleet.api.advance_outstanding.get_summary",
+        method: "fleet.custom_py.advance_outstanding.get_summary",
         type: "GET",
         args: { invoice },
         callback(response) {

@@ -58,7 +58,7 @@ def assert_compatible_prices(rows, rate_field, customer, brand, doctype):
                       getdate(previous.effective_to) if previous.effective_to else date.max)
             if start <= end and (
                 flt(row.get(rate_field)) != flt(previous.get(rate_field))
-                or row.price_currency != previous.price_currency
+                or (flt(row.get(rate_field)) and row.price_currency != previous.price_currency)
             ):
                 frappe.throw(_(
                     "Conflicting prices for customer {0}, brand {1}: {2} and {3}. "

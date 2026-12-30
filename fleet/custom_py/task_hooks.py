@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 # fleet/custom_py/task_hooks.py
 import frappe
 
@@ -43,7 +44,7 @@ def _create_jobs_for_new_rows(doc):
 
     tech_warehouse = None
     if doc.get("custom_assign_to"):
-        tech_warehouse = frappe.db.get_value("Warehouse", {"custom_employee": doc.custom_assign_to}, "name")
+        tech_warehouse = frappe.db.get_value("Warehouse", {"custom_employee": doc.custom_assign_to, "company": global_stock_company()}, "name")
 
     customer = doc.get("custom_customer") or ""
 

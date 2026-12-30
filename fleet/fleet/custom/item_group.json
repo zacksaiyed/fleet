@@ -1,0 +1,26 @@
+{
+ "custom_fields": [
+  {
+   "default": "0",
+   "dt": "Item Group",
+   "fieldname": "custom_is_installation",
+   "fieldtype": "Check",
+   "insert_after": "is_group",
+   "label": "Is Installation",
+   "name": "Item Group-custom_is_installation"
+  },
+  {
+   "default": "0",
+   "dt": "Item Group",
+   "fieldname": "custom_is_subscription",
+   "fieldtype": "Check",
+   "insert_after": "custom_is_installation",
+   "label": "Is Subscription",
+   "name": "Item Group-custom_is_subscription"
+  }
+ ],
+ "custom_perms": [],
+ "doctype": "Item Group",
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

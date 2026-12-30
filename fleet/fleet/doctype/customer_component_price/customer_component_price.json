@@ -6,6 +6,8 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "item_group",
+  "use_selling_price",
   "brand",
   "model",
   "item_type",
@@ -33,25 +35,26 @@
   },
   {
    "columns": 1,
-   "fetch_from": "brand.custom_item_type",
    "fieldname": "item_type",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Item Type",
    "options": "Item Group",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "columns": 1,
    "fieldname": "brand",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Brand",
    "options": "Brand",
-   "reqd": 1
+   "reqd": 0,
+   "hidden": 1,
+   "read_only": 1
   },
   {
-   "fetch_from": "brand.custom_billing_price",
    "fieldname": "default_price",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -111,12 +114,26 @@
    "in_list_view": 0
   },
   {
-   "fetch_from": "brand.custom_price_currency",
    "fieldname": "default_price_currency",
    "fieldtype": "Link",
    "label": "Default Price Currency",
    "options": "Currency",
    "read_only": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "label": "Item Group",
+   "options": "Item Group",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "use_selling_price",
+   "fieldtype": "Check",
+   "label": "Use ERPNext Selling Price",
+   "default": "0",
+   "description": "Resolve the rate from selling Item Prices and Pricing Rules on the installation date."
   }
  ],
  "grid_page_length": 50,

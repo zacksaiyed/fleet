@@ -1,3 +1,6 @@
+from fleet.custom_py.accessory_units import SERIES, expand_serial_rows, job_options
+from fleet.custom_py.stock_reservations import active_installations, available_job_items, pending_transfers
+from fleet.custom_py.warehouse_company import global_stock_company
 from erpnext.patches.v11_0 import move_item_defaults_to_child_table_for_multicompany
 from fleet.apis.list_filter_utils import apply_screen_filters, apply_screen_sort
 
@@ -253,7 +256,7 @@ def _warehouse_for_technician(employee):
 
         return None
 
-    return frappe.db.get_value('Warehouse', {'custom_employee': employee, 'disabled': 0}, 'name')
+    return frappe.db.get_value('Warehouse', {'custom_employee': employee, 'disabled': 0, "company": global_stock_company()}, 'name')
 
 def _warehouse_for_customer(customer):
 
@@ -261,7 +264,7 @@ def _warehouse_for_customer(customer):
 
         return None
 
-    return frappe.db.get_value('Warehouse', {'custom_customer_name': customer, 'disabled': 0}, 'name')
+    return frappe.db.get_value('Warehouse', {'custom_customer_name': customer, 'disabled': 0, "company": global_stock_company()}, 'name')
 
 def _check_vehicle(number, customer, task_type):
 
@@ -323,11 +326,12 @@ def _set_items(job, rows):
 
             frappe.throw(_('Item and a valid installed_or_removed are required. Allowed: {0}').format(', '.join(allowed)))
 
-        if code in seen:
+        key = (code, row.get("serial_no") or None)
+        if key in seen:
 
             frappe.throw(_('Duplicate item: {0}').format(code))
 
-        seen.add(code)
+        seen.add(key)
 
         item = _item_details(code)
 
@@ -343,31 +347,15 @@ def _set_items(job, rows):
 
                 frappe.throw(_('Item {0} is not available in technician warehouse.').format(code))
 
-            other = frappe.db.sql('''SELECT ji.parent FROM `tabJob Item` ji
-
-                INNER JOIN `tabJob` j ON j.name = ji.parent
-
-                WHERE ji.item=%s AND ji.installed_or_removed='Installed'
-
-                AND ji.parent!=%s AND j.status NOT IN ('Cancelled','Completed') LIMIT 1''', (code, job.name), as_dict=True)
-
-            if other:
+            if active_installations(code, job.name).limit(1).run():
 
                 frappe.throw(_('Item {0} is selected in another active job.').format(code))
 
-            pending = frappe.db.sql('''SELECT mt.name FROM `tabMaterial Transfer Item` mti
-
-                INNER JOIN `tabMaterial Transfer` mt ON mt.name=mti.parent
-
-                WHERE mti.item=%s AND mt.source=%s
-
-                AND mt.workflow_state='Approval Pending' AND mt.docstatus<2 LIMIT 1''', (code, warehouse), as_dict=True)
-
-            if pending:
+            if pending_transfers(warehouse, item=code).limit(1).run():
 
                 frappe.throw(_('Item {0} is in an approval-pending transfer.').format(code))
 
-        if direction == 'Removed' or job.task_type == 'Re-Installation':
+        if direction == 'Removed' or (job.task_type == 'Re-Installation' and not row.get('serial_no')):
 
             installed = frappe.db.exists('Vehicle Item', {'parent': vehicle, 'item': code, 'status': 'Installed'})
 
@@ -379,7 +367,7 @@ def _set_items(job, rows):
 
                 'item_type': item.custom_item_type, 'brand': item.brand}
 
-        for extra in ('destination', 'removal_reason', 'replace_against', 'replaced_item', 'is_chargeable', 'chargeable_reason', 'chargeable_reason_description'):
+        for extra in ('serial_no', 'replace_against_serial_no', 'destination', 'removal_reason', 'replace_against', 'replaced_item', 'is_chargeable', 'chargeable_reason', 'chargeable_reason_description'):
 
             if extra in row and extra in permitted_fields:
 
@@ -488,6 +476,9 @@ def get_job_item_options(job=None, direction=None):
 
             }
 
+            if r.get("serial_no"):
+                data["serial_no"] = r.serial_no
+
             if "qty" in r:
 
                 data["qty"] = r.qty
@@ -510,105 +501,16 @@ def get_job_item_options(job=None, direction=None):
 
         selected = selected or set()
 
-        rows = frappe.db.sql(
+        rows = available_job_items(warehouse, exclude_job=doc.name, check_lock=True)
 
-            """
+        from fleet.custom_py.accessory_units import warehouse_serials
 
-            SELECT
-
-                i.name AS item,
-
-                i.item_name,
-
-                i.custom_item_type AS item_type,
-
-                i.brand,
-
-                i.custom_imei_no,
-
-                i.custom_sim_type,
-
-                i.custom_sensor_unique_number,
-
-                i.custom_temperature_serial_number,
-
-                i.custom_dashcam_unique_number,
-
-                b.actual_qty AS qty,
-
-                i.custom_is_locked
-
-            FROM `tabBin` b
-
-            INNER JOIN `tabItem` i
-
-                ON i.name = b.item_code
-
-            WHERE b.warehouse = %(warehouse)s
-
-              AND b.actual_qty > 0
-
-              AND i.disabled = 0
-
-              AND COALESCE(i.custom_is_locked, 0) = 0
-
-              AND NOT EXISTS (
-
-                  SELECT 1
-
-                  FROM `tabJob Item` ji
-
-                  INNER JOIN `tabJob` j
-
-                      ON j.name = ji.parent
-
-                  WHERE ji.item = i.name
-
-                    AND ji.installed_or_removed = 'Installed'
-
-                    AND j.name != %(job)s
-
-                    AND j.status NOT IN ('Cancelled', 'Completed')
-
-              )
-
-              AND NOT EXISTS (
-
-                  SELECT 1
-
-                  FROM `tabMaterial Transfer Item` mti
-
-                  INNER JOIN `tabMaterial Transfer` mt
-
-                      ON mt.name = mti.parent
-
-                  WHERE mti.item = i.name
-
-                    AND mt.source = %(warehouse)s
-
-                    AND mt.workflow_state = 'Approval Pending'
-
-                    AND mt.docstatus < 2
-
-              )
-
-            ORDER BY i.custom_item_type, i.item_name
-
-            """,
-
-            {
-
-                "warehouse": warehouse,
-
-                "job": doc.name,
-
-            },
-
-            as_dict=True,
-
-        )
-
-        return format_items(rows, selected)
+        serials = warehouse_serials(warehouse, rows, job=doc)
+        result = format_items(rows, selected)
+        for item in result:
+            if item["item"] in serials:
+                item["serial_nos"] = serials[item["item"]]
+        return result
 
     def get_vehicle_items(selected=None):
 
@@ -670,7 +572,7 @@ def get_job_item_options(job=None, direction=None):
 
             SELECT
 
-                vi.item,
+                vi.item, vi.serial_no,
 
                 i.item_name,
 
@@ -834,7 +736,8 @@ def get_job_item_options(job=None, direction=None):
 
     if task_type == "Re-Installation":
 
-        items = get_vehicle_items(selected_installed)
+        items = [row for row in get_vehicle_items(selected_installed) if row.get("item_type") not in SERIES]
+        items.extend(job_options(doc)["technician"])
 
         return {
 
@@ -1007,7 +910,7 @@ def _payload(job):
     if job.task_type == "Swap":
 
         job_items = {
-            row.get("item")
+            (row.get("item"), row.get("serial_no") or None)
             for row in item_installed_removed
             if row.get("item")
         }
@@ -1019,7 +922,7 @@ def _payload(job):
             }
             for row in vehicle_items
             if row.get("status") == "Installed"
-            and row.get("item") not in job_items
+            and (row.get("item"), row.get("serial_no") or None) not in job_items
         ]
 
         item_installed_removed = (
@@ -1148,7 +1051,7 @@ def list_jobs(
 
         "Job", sort_by, sort_order, default="creation"
 
-    )
+    ).replace("`", "")
 
     statuses = [
 
@@ -1353,7 +1256,7 @@ def create_job(task=None, task_type=None, vehicle_number=None, assigned_technici
 
     if items is not None:
 
-        _set_items(job, _rows(items, 'items'))
+        _set_items(job, expand_serial_rows(_rows(items, 'items')))
 
     if job_images is not None:
 
@@ -1605,11 +1508,12 @@ def update_job(
 
                     frappe.throw(_("Only Old Vehicle source is supported for Swap Jobs."))
 
-                if code in seen:
+                key = (code, row.get("serial_no") or None)
+                if key in seen:
 
                     frappe.throw(_("Duplicate swap item: {0}").format(code))
 
-                seen.add(code)
+                seen.add(key)
 
                 if not frappe.db.exists("Vehicle Item", {
 
@@ -1638,7 +1542,7 @@ def update_job(
                     frappe.throw(_("Item {0} is missing or disabled.").format(code))
 
                 swap_data = {
-
+                    "serial_no": key[1],
                     "items": code,
 
                     "source": "Old Vehicle",
@@ -1652,7 +1556,7 @@ def update_job(
                 }
 
                 removed_data = {
-
+                    "serial_no": key[1],
                     "item": code,
 
                     "item_type": details.custom_item_type,
@@ -1693,11 +1597,11 @@ def update_job(
 
             allowed_fields = {
 
-                "item", "item_type", "item_name", "brand",
+                "item", "item_type", "item_name", "brand", "serial_no",
 
                 "installed_or_removed", "destination", "removal_reason",
 
-                "replace_against", "is_chargeable", "chargeable_reason",
+                "replace_against", "replace_against_serial_no", "is_chargeable", "chargeable_reason",
 
                 "chargeable_reason_description",
 
@@ -2174,13 +2078,12 @@ def get_swap_item_options(job=None, source=None):
 
             frappe.throw(_("Old vehicle does not belong to Job customer."))
 
-        codes = list(dict.fromkeys(
-
-            row.item for row in vehicle.get("custom_vehicle_item") or []
-
+        units = list(dict.fromkeys(
+            (row.item, row.get("serial_no") or None)
+            for row in vehicle.get("custom_vehicle_item") or []
             if row.item and row.status == "Installed"
-
         ))
+        codes = list({code for code, serial in units})
 
         details = {}
 
@@ -2203,6 +2106,7 @@ def get_swap_item_options(job=None, source=None):
         result = [
 
             {"item": code, "items": code, "source": "Old Vehicle",
+             **({"serial_no": serial} if serial else {}),
 
              "item_name": details[code].item_name,
 
@@ -2210,7 +2114,7 @@ def get_swap_item_options(job=None, source=None):
 
              "brand": details[code].brand}
 
-            for code in codes if code in details
+            for code, serial in units if code in details
 
         ]
 
@@ -2254,9 +2158,13 @@ def get_swap_item_options(job=None, source=None):
 
     """, {"warehouse": warehouse}, as_dict=True)
 
+    from fleet.custom_py.accessory_units import warehouse_serials
+
+    serials = warehouse_serials(warehouse, rows)
     result = [
 
         {"item": row.item, "items": row.item, "source": "Technician",
+         **({"serial_nos": serials[row.item]} if row.item in serials else {}),
 
          "item_name": row.item_name, "item_type": row.item_type,
 

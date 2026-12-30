@@ -61,7 +61,7 @@
   {
    "fieldname": "imported_activities_section",
    "fieldtype": "Section Break",
-   "label": "Imported SIM Activities"
+   "label": "Imported GPS Activities"
   },
   {
    "fieldname": "imported_activities",

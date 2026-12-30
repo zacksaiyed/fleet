@@ -5,6 +5,9 @@ from frappe.model.document import Document
 from frappe.query_builder.functions import Max
 from frappe.utils import add_to_date, flt, get_datetime, getdate, now, now_datetime, nowdate
 
+from fleet.custom_py import accessory_units
+from fleet.custom_py.accessory_units import stock_fields, unit_key, vehicle_fields
+
 # _VEH_RE = re.compile(r"^[A-Z]{3}\d{3,4}$")
 GPS_ITEM_TYPE = "GPS Device"
 
@@ -71,6 +74,7 @@ class Job(Document):
 		self._set_date_from_task()
 		self._set_vehicle_number()
 		self._fetch_vehicle_details()
+		accessory_units.validate_job(self)
 
 		if self.item_installed_removed:
 			for row in self.item_installed_removed:
@@ -178,20 +182,20 @@ class Job(Document):
 				frappe.throw(frappe._("New Vehicle Model is mandatory for Swap job."), title=frappe._("Missing New Vehicle Details"))
 
 			# Prevent duplicate items in Swap items
-			swap_items = [r.items for r in (self.get("items") or []) if r.items]
+			swap_items = [unit_key(r, "items") for r in (self.get("items") or []) if r.items]
 			if not swap_items:
 				frappe.throw(frappe._("At least one item must be installed on the new vehicle in a Swap job."), title=frappe._("Missing Items"))
 
 			seen_swap_items = set()
-			for item_code in swap_items:
-				if item_code in seen_swap_items:
+			for key in swap_items:
+				if key in seen_swap_items:
 					frappe.throw(
-						frappe._("Cannot complete Swap job: Item {0} is added multiple times to the new vehicle.").format(item_code),
+						frappe._("Cannot complete Swap job: Item {0} is added multiple times to the new vehicle.").format(key[1] or key[0]),
 						title=frappe._("Duplicate Item")
 					)
-				seen_swap_items.add(item_code)
+				seen_swap_items.add(key)
 
-			final_installed = set(swap_items)
+			final_installed = {code for code, serial in swap_items}
 			row_type_map = {r.items: r.item_type for r in (self.get("items") or []) if r.items and r.get("item_type")}
 		else:
 			# 1. Prevent duplicate items in current job's Installed rows
@@ -201,12 +205,12 @@ class Job(Document):
 			]
 			seen_job_items = set()
 			for row in installed_rows:
-				if row.item in seen_job_items:
+				if unit_key(row) in seen_job_items:
 					frappe.throw(
 						frappe._("Cannot complete {0} job: Item {1} is added multiple times as Installed in this job.").format(task_type, row.item),
 						title=frappe._("Duplicate Item")
 					)
-				seen_job_items.add(row.item)
+				seen_job_items.add(unit_key(row))
 
 			# 2. Compute final installed items on vehicle
 			final_installed = set()
@@ -316,7 +320,7 @@ class Job(Document):
 		# 6. Any other accessory (DASHCAM, or other single accessories)
 		# Fuel Sensor and Temperature are allowed to have multiple items on the vehicle
 		for itype, items_list in items_by_type.items():
-			if itype in ("GPS Device", "SIM", "Fuel Sensor", "Temperature"):
+			if itype in ("GPS Device", "SIM", "Fuel Sensor", "Temperature", *accessory_units.SERIES):
 				continue
 			if len(items_list) > 1:
 				item_list = ", ".join(x["item"] for x in items_list)
@@ -379,10 +383,14 @@ class Job(Document):
 			self._unlock_cancelled_job_items()
 
 		if self.status == "Completed":
-			if self.task_type == "Swap":
-				self._handle_swap()
-			else:
-				self._handle_warehouse_movement()
+			token = accessory_units.moving_job.set(self.name)
+			try:
+				if self.task_type == "Swap":
+					self._handle_swap()
+				else:
+					self._handle_warehouse_movement()
+			finally:
+				accessory_units.moving_job.reset(token)
 
 			self._unlock_completed_job_items()
 			self._update_customer_component_price()
@@ -399,21 +407,21 @@ class Job(Document):
 
 		# Check if items changed
 		before_items = [
-			(r.item, r.installed_or_removed, getattr(r, "replace_against", None))
+			(unit_key(r), r.installed_or_removed, r.get("replace_against"), r.get("replace_against_serial_no"))
 			for r in (doc_before.item_installed_removed or [])
 		]
 		after_items = [
-			(r.item, r.installed_or_removed, getattr(r, "replace_against", None))
+			(unit_key(r), r.installed_or_removed, r.get("replace_against"), r.get("replace_against_serial_no"))
 			for r in (self.item_installed_removed or [])
 		]
 		items_changed = (before_items != after_items) and bool(self.item_installed_removed)
 
 		before_swap_items = [
-			(r.items, getattr(r, "source", None))
+			(unit_key(r, "items"), getattr(r, "source", None))
 			for r in (doc_before.get("items") or [])
 		]
 		after_swap_items = [
-			(r.items, getattr(r, "source", None))
+			(unit_key(r, "items"), getattr(r, "source", None))
 			for r in (self.get("items") or [])
 		]
 		swap_items_changed = (before_swap_items != after_swap_items) and bool(self.get("items"))
@@ -470,7 +478,7 @@ class Job(Document):
 
 		if self.task_type == "Swap":
 			for row in self.items or []:
-				if row.items:
+				if not row.serial_no and row.items:
 					frappe.db.set_value(
 						"Item",
 						row.items,
@@ -481,7 +489,7 @@ class Job(Document):
 		else:
 			for row in self.item_installed_removed or []:
 				if (
-					row.item
+					row.item and not row.serial_no
 					and row.installed_or_removed == "Installed"
 				):
 					frappe.db.set_value(
@@ -498,7 +506,7 @@ class Job(Document):
 
 		if self.task_type == "Swap":
 			for row in self.items or []:
-				if row.items:
+				if not row.serial_no and row.items:
 					frappe.db.set_value(
 						"Item",
 						row.items,
@@ -509,7 +517,7 @@ class Job(Document):
 
 		else:
 			for row in self.item_installed_removed or []:
-				if row.item:
+				if not row.serial_no and row.item:
 					frappe.db.set_value(
 						"Item",
 						row.item,
@@ -535,26 +543,26 @@ class Job(Document):
 			old_items = {
 				row.items
 				for row in before.get("items") or []
-				if row.items
+				if not row.serial_no and row.items
 			}
 
 			new_items = {
 				row.items
 				for row in self.items or []
-				if row.items
+				if not row.serial_no and row.items
 			}
 
 		else:
 			old_items = {
 				row.item
 				for row in before.get("item_installed_removed") or []
-				if row.item and row.installed_or_removed == "Installed"
+				if not row.serial_no and row.item and row.installed_or_removed == "Installed"
 			}
 
 			new_items = {
 				row.item
 				for row in self.item_installed_removed or []
-				if row.item and row.installed_or_removed == "Installed"
+				if not row.serial_no and row.item and row.installed_or_removed == "Installed"
 			}
 
 		for item in old_items - new_items:
@@ -581,7 +589,7 @@ class Job(Document):
 		# Installation / Accessory / Checkup
 		if self.task_type != "Swap":
 			for row in self.item_installed_removed or []:
-				if not row.item:
+				if row.serial_no or not row.item:
 					continue
 
 				if row.installed_or_removed == "Installed":
@@ -596,7 +604,7 @@ class Job(Document):
 		# Swap
 		if self.task_type == "Swap":
 			for row in self.items or []:
-				if not row.items:
+				if row.serial_no or not row.items:
 					continue
 
 				frappe.db.set_value(
@@ -645,7 +653,7 @@ class Job(Document):
 		)
 
 		old_vehicle_items = {
-			row.item: row
+			unit_key(row): row
 			for row in old_vehicle.get("custom_vehicle_item", [])
 			if row.item and row.status == "Installed"
 		}
@@ -655,7 +663,7 @@ class Job(Document):
 			missing = [
 				row.item
 				for row in removal_rows
-				if row.item not in old_vehicle_items
+				if unit_key(row) not in old_vehicle_items
 			]
 
 			if missing:
@@ -666,8 +674,8 @@ class Job(Document):
 				)
 
 			# Reused items stay in the customer warehouse for the new vehicle.
-			install_item_codes = {row.items for row in (self.get("items") or []) if row.items}
-			returned_rows = [row for row in removal_rows if row.item not in install_item_codes]
+			install_item_codes = {unit_key(row, "items") for row in (self.get("items") or []) if row.items}
+			returned_rows = [row for row in removal_rows if unit_key(row) not in install_item_codes]
 			if returned_rows:
 				for row in returned_rows:
 					qty = frappe.db.get_value(
@@ -685,13 +693,14 @@ class Job(Document):
 					"company": frappe.db.get_value("Warehouse", self.customer_warehouse, "company"),
 					"custom_job": self.name,
 					"items": [{
-						"item_code": row.item, "qty": 1,
+						"item_code": row.item, "qty": 1, **stock_fields(row),
 						"s_warehouse": self.customer_warehouse,
 						"t_warehouse": self.technician_warehouse,
 					} for row in returned_rows],
 				})
 				removal_stock_entry.insert(ignore_permissions=True)
 				removal_stock_entry.submit()
+				accessory_units.verify_destination(returned_rows, self.technician_warehouse, removal_stock_entry.company)
 
 				from fleet.custom_py.item_warehouse import update_item_warehouse
 
@@ -699,11 +708,13 @@ class Job(Document):
 					update_item_warehouse(row.item, self.technician_warehouse)
 
 			for row in removal_rows:
-				vehicle_item = old_vehicle_items[row.item]
+				vehicle_item = old_vehicle_items[unit_key(row)]
 				vehicle_item.status = "Removed"
 				vehicle_item.date_of_removal = self.date
 
 			for row in removal_rows:
+				if getattr(row, "serial_no", None):
+					continue
 				frappe.db.set_value(
 					"Item",
 					row.item,
@@ -714,8 +725,8 @@ class Job(Document):
 
 		# Ensure all items being installed on new vehicle that originate from old vehicle are marked as Removed on old vehicle
 		for row in (self.get("items") or []):
-			if row.items and row.items in old_vehicle_items:
-				vehicle_item = old_vehicle_items[row.items]
+			if row.items and unit_key(row, "items") in old_vehicle_items:
+				vehicle_item = old_vehicle_items[unit_key(row, "items")]
 				vehicle_item.status = "Removed"
 				vehicle_item.date_of_removal = self.date
 
@@ -735,7 +746,7 @@ class Job(Document):
 			row
 			for row in items_to_install
 			if getattr(row, "source", None) == "Technician"
-			or (getattr(row, "source", None) != "Old Vehicle" and row.items not in old_vehicle_items)
+			or (getattr(row, "source", None) != "Old Vehicle" and unit_key(row, "items") not in old_vehicle_items)
 		]
 
 		if tech_items_to_install:
@@ -768,7 +779,7 @@ class Job(Document):
 				"custom_job": self.name,
 				"items": [
 					{
-						"item_code": row.items,
+						"item_code": row.items, **stock_fields(row),
 						"qty": 1,
 						"s_warehouse": self.technician_warehouse,
 						"t_warehouse": self.customer_warehouse,
@@ -781,6 +792,7 @@ class Job(Document):
 				ignore_permissions=True
 			)
 			install_stock_entry.submit()
+			accessory_units.verify_destination(tech_items_to_install, self.customer_warehouse, company, "items")
 
 		if items_to_install:
 			from fleet.custom_py.item_warehouse import update_item_warehouse
@@ -804,13 +816,13 @@ class Job(Document):
 		for row in items_to_install:
 			is_from_tech = (
 				getattr(row, "source", None) == "Technician"
-				or (getattr(row, "source", None) != "Old Vehicle" and row.items not in old_vehicle_items)
+				or (getattr(row, "source", None) != "Old Vehicle" and unit_key(row, "items") not in old_vehicle_items)
 			)
 			is_ch = 1 if is_from_tech else 0
 			new_vehicle.append(
 				"custom_vehicle_item",
 				{
-					"item": row.items,
+					"item": row.items, **vehicle_fields(row, self.name),
 					"item_type": row.item_type,
 					"status": "Installed",
 					"date_of_installation": self.date,
@@ -826,6 +838,8 @@ class Job(Document):
 		)
 
 		for row in items_to_install:
+			if getattr(row, "serial_no", None):
+				continue
 			frappe.db.set_value(
 				"Item",
 				row.items,
@@ -863,7 +877,7 @@ class Job(Document):
 			"custom_job": self.name,
 			"items": [
 				{
-					"item_code": row.items,
+					"item_code": row.items, **stock_fields(row),
 					"qty": 1,
 					"s_warehouse": source_warehouse,
 					"t_warehouse": target_warehouse,
@@ -924,13 +938,17 @@ class Job(Document):
 		if not self.assigned_technician:
 			return
 
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not company:
+			frappe.throw(frappe._("Set Default Company in Global Defaults before assigning Job warehouses."))
+
 		# Only re-derive if technician changed (or it's a new doc)
 		before = self.get_doc_before_save()
-		if before and before.get("assigned_technician") == self.assigned_technician and self.technician_warehouse:
+		if before and before.get("assigned_technician") == self.assigned_technician and self.technician_warehouse and frappe.db.get_value("Warehouse", self.technician_warehouse, "company") == company:
 			return  # technician unchanged, don't touch warehouse
 
 		wh = frappe.db.get_value(
-			"Warehouse", {"custom_employee": self.assigned_technician, "disabled": 0}, "name"
+			"Warehouse", {"custom_employee": self.assigned_technician, "disabled": 0, "is_group": 0, "company": company}, "name"
 		)
 		self.technician_warehouse = wh or None
 
@@ -938,14 +956,18 @@ class Job(Document):
 		if not self.customer:
 			return
 
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not company:
+			frappe.throw(frappe._("Set Default Company in Global Defaults before assigning Job warehouses."))
+
 		# Only re-derive if customer changed (or it's a new doc)
 		before = self.get_doc_before_save()
-		if before and before.get("customer") == self.customer and self.customer_warehouse:
+		if before and before.get("customer") == self.customer and self.customer_warehouse and frappe.db.get_value("Warehouse", self.customer_warehouse, "company") == company:
 			return  # customer unchanged, don't touch warehouse
 
 		wh = frappe.db.get_value(
 			"Warehouse",
-			{"custom_customer_name": self.customer, "disabled": 0},
+			{"custom_customer_name": self.customer, "disabled": 0, "is_group": 0, "company": company},
 			"name"
 		)
 		self.customer_warehouse = wh or None
@@ -986,9 +1008,9 @@ class Job(Document):
 		# check if vehicle items are already marked Removed to avoid repeated execution
 		if self.task_type == "Removal" and self.vehicle_number and frappe.db.exists("Vehicle", self.vehicle_number):
 			vehicle = frappe.get_doc("Vehicle", self.vehicle_number)
-			v_items = {r.item: r for r in vehicle.get("custom_vehicle_item", [])}
+			v_items = {unit_key(r): r for r in vehicle.get("custom_vehicle_item", [])}
 			if self.item_installed_removed and all(
-				v_items.get(r.item) and v_items[r.item].status == "Removed"
+				v_items.get(unit_key(r)) and v_items[unit_key(r)].status == "Removed"
 				for r in self.item_installed_removed
 			):
 				return
@@ -1020,7 +1042,7 @@ class Job(Document):
 		elif hasattr(self, "removal_items") and self.removal_items:
 			dest_by_item = {r.item: (r.destination or "").strip() for r in self.removal_items if r.item}
 			for r in removed:
-				dest = dest_by_item.get(r.item, "")
+				dest = "" if r.serial_no else dest_by_item.get(r.item, "")
 				if dest in ("Customer", "customer"):
 					removed_to_cust.append(r)
 				else:
@@ -1058,24 +1080,44 @@ class Job(Document):
 					+ "<br>".join(missing_items)
 				)
 
-		# Installed: technician warehouse → customer warehouse
+		# Verify every installed item before changing warehouse metadata.
 		installed_to_transfer = []
+		already_with_customer = []
+		missing_installed = []
 		for r in installed:
-			qty = frappe.db.get_value(
-				"Bin",
-				{"item_code": r.item, "warehouse": self.technician_warehouse},
-				"actual_qty"
-			) or 0
-			if qty > 0:
+			if r.serial_no:
 				installed_to_transfer.append(r)
+				continue
+			qty = flt(frappe.db.get_value(
+				"Bin", {"item_code": r.item, "warehouse": self.technician_warehouse}, "actual_qty"
+			))
+			if qty >= 1:
+				installed_to_transfer.append(r)
+			elif flt(frappe.db.get_value(
+				"Bin", {"item_code": r.item, "warehouse": self.customer_warehouse}, "actual_qty"
+			)) >= 1:
+				already_with_customer.append(r)
 			else:
-				from fleet.custom_py.item_warehouse import update_item_warehouse
+				missing_installed.append(r.item)
+		if missing_installed:
+			frappe.throw(frappe._(
+				"Cannot complete Job. Installed items need at least 1 unit in technician warehouse {0} "
+				"or must already exist in customer warehouse {1}: {2}"
+			).format(
+				frappe.utils.escape_html(self.technician_warehouse),
+				frappe.utils.escape_html(self.customer_warehouse),
+				", ".join(frappe.utils.escape_html(item) for item in missing_installed),
+			))
+		if already_with_customer:
+			from fleet.custom_py.item_warehouse import update_item_warehouse
+			for r in already_with_customer:
 				update_item_warehouse(r.item, self.customer_warehouse)
 
-		# Installed: technician warehouse → customer warehouse
-		# Removed:   customer warehouse  → technician warehouse (only items destined for technician)
+		if installed_to_transfer:
+			self._create_installation_material_transfer(installed_to_transfer)
+
+		# Removed items retain their existing customer-to-technician movement.
 		for items, src, tgt in [
-			(installed_to_transfer, self.technician_warehouse, self.customer_warehouse),
 			(removed_to_tech, self.customer_warehouse, self.technician_warehouse),
 		]:
 			if not items:
@@ -1087,12 +1129,13 @@ class Job(Document):
 				"company": company,
 				"custom_job": self.name,
 				"items": [
-					{"item_code": r.item, "qty": 1, "s_warehouse": src, "t_warehouse": tgt}
+					{"item_code": r.item, "qty": 1, "s_warehouse": src, "t_warehouse": tgt, **stock_fields(r)}
 					for r in items
 				],
 			})
 			se.insert(ignore_permissions=True)
 			se.submit()
+			accessory_units.verify_destination(items, tgt, company)
 			frappe.msgprint(f"Stock moved: {len(items)} item(s) → {tgt}", alert=True)
 
 			from fleet.custom_py.item_warehouse import update_item_warehouse
@@ -1100,6 +1143,22 @@ class Job(Document):
 				update_item_warehouse(r.item, tgt)
 
 		return True
+
+	def _create_installation_material_transfer(self, items):
+		from frappe.model.workflow import run_workflow_transition
+
+		mt = frappe.get_doc({
+			"doctype": "Material Transfer", "source": self.technician_warehouse,
+			"target": self.customer_warehouse, "purpose": "Technician to Customer",
+			"job": self.name,
+			"items": [{"item": row.item, "serial_no": row.serial_no} for row in items],
+		})
+		mt.insert(ignore_permissions=True)
+		mt = run_workflow_transition(mt, "Transfer Material")
+		mt = run_workflow_transition(mt, "Approve")
+		if mt.workflow_state != "Approved" or not frappe.db.get_value("Material Transfer", mt.name, "stock_entry"):
+			frappe.throw(frappe._("Job Material Transfer was not approved with a Stock Entry."))
+		return mt.name
 
 	def _create_removal_material_transfer(self, items):
 		if not items:
@@ -1128,19 +1187,19 @@ class Job(Document):
 		mt.job = self.name
 		for r in items:
 			mt.append("items", {
-				"item": r.item,
+				"item": r.item, "serial_no": r.serial_no,
 				"item_name": getattr(r, "item_name", None) or frappe.db.get_value("Item", r.item, "item_name"),
 				"item_type": getattr(r, "item_type", None) or frappe.db.get_value("Item", r.item, "custom_item_type"),
 				"brand": getattr(r, "brand", None) or frappe.db.get_value("Item", r.item, "brand"),
 			})
 
 		mt.insert(ignore_permissions=True)
-		# mt.workflow_state = "Approved"
+		from frappe.model.workflow import run_workflow_transition
 
-		mt.save(ignore_permissions=True)
-		from frappe.model.workflow import apply_workflow
-		apply_workflow(mt, "Transfer Material")
-		apply_workflow(mt, "Approve")
+		mt = run_workflow_transition(mt, "Transfer Material")
+		mt = run_workflow_transition(mt, "Approve")
+		if mt.workflow_state != "Approved" or not frappe.db.get_value("Material Transfer", mt.name, "stock_entry"):
+			frappe.throw(frappe._("Removal Material Transfer was not approved with a Stock Entry."))
 
 		frappe.msgprint(
 			f"Material Transfer <b>{mt.name}</b> created: {len(items)} item(s) → {self.technician_warehouse}",
@@ -1196,6 +1255,7 @@ class Job(Document):
 			reason = getattr(row, "chargeable_reason", None) or self.chargeable_reason or None
 			desc = getattr(row, "chargeable_reason_description", None) or self.chargeable_reason_description or None
 			vehicle.append("custom_vehicle_item", {
+				**vehicle_fields(row, self.name),
 				"item":      row.item,
 				"item_type": row.item_type,
 				"status":    "Installed",
@@ -1209,7 +1269,7 @@ class Job(Document):
 		vehicle.insert(ignore_permissions=True)
 
 		for row in self.item_installed_removed:
-			if row.item:
+			if row.item and not row.serial_no:
 				frappe.db.set_value(
 					"Item",
 					row.item,
@@ -1248,10 +1308,10 @@ class Job(Document):
 		vehicle = frappe.get_doc("Vehicle", self.vehicle_number)
 		if self.flags.selected_branch:
 			vehicle.custom_branch = self.flags.selected_branch
-		vehicle_items = {r.item: r for r in vehicle.get("custom_vehicle_item", [])}
+		vehicle_items = {unit_key(r): r for r in vehicle.get("custom_vehicle_item", []) if not r.serial_no or r.status == "Installed"}
 
 		# Validate all items exist on vehicle before making any changes
-		missing = [row.item for row in self.item_installed_removed if row.item not in vehicle_items]
+		missing = [row.item for row in self.item_installed_removed if unit_key(row) not in vehicle_items]
 		if missing:
 			frappe.throw(
 				f"Cannot complete — the following item(s) are not installed on vehicle "
@@ -1260,7 +1320,7 @@ class Job(Document):
 			)
 
 		for row in self.item_installed_removed:
-			vi        = vehicle_items[row.item]
+			vi        = vehicle_items[unit_key(row)]
 			vi.status = "Removed"
 			vi.date_of_removal   = self.date
 
@@ -1270,7 +1330,7 @@ class Job(Document):
 		vehicle.save(ignore_permissions=True)
 
 		for row in self.item_installed_removed:
-			if row.item:
+			if row.item and not row.serial_no:
 				frappe.db.set_value(
 					"Item",
 					row.item,
@@ -1304,12 +1364,12 @@ class Job(Document):
 		vehicle = frappe.get_doc("Vehicle", self.vehicle_number)
 		if self.flags.selected_branch:
 			vehicle.custom_branch = self.flags.selected_branch
-		vehicle_items = {r.item: r for r in vehicle.get("custom_vehicle_item", [])}
+		vehicle_items = {unit_key(r): r for r in vehicle.get("custom_vehicle_item", []) if not r.serial_no or r.status == "Installed"}
 
 		# Validate removals first — fail before making any changes
 		removal_errors = [
 			row.item for row in self.item_installed_removed
-			if row.installed_or_removed == "Removed" and row.item not in vehicle_items
+			if row.installed_or_removed == "Removed" and unit_key(row) not in vehicle_items
 		]
 		if removal_errors:
 			frappe.throw(
@@ -1320,7 +1380,7 @@ class Job(Document):
 
 		for row in self.item_installed_removed:
 			if row.installed_or_removed == "Removed":
-				vi        = vehicle_items[row.item]
+				vi        = vehicle_items[unit_key(row)]
 				vi.status = "Removed"
 				vi.date_of_removal   = self.date
 
@@ -1328,9 +1388,9 @@ class Job(Document):
 				is_ch = 1 if getattr(row, "is_chargeable", 0) else 0
 				reason = (getattr(row, "chargeable_reason", None) or self.chargeable_reason) if is_ch else None
 				desc = (getattr(row, "chargeable_reason_description", None) or self.chargeable_reason_description) if is_ch else None
-				if row.item in vehicle_items:
+				if unit_key(row) in vehicle_items:
 					# Update status to Installed + date regardless of previous status
-					vi        = vehicle_items[row.item]
+					vi        = vehicle_items[unit_key(row)]
 					vi.status = "Installed"
 					vi.date_of_installation   = self.date
 					vi.date_of_removal = None
@@ -1340,6 +1400,7 @@ class Job(Document):
 				else:
 					# Not on vehicle yet — add fresh
 					vehicle.append("custom_vehicle_item", {
+						**vehicle_fields(row, self.name),
 						"item":      row.item,
 						"item_type": row.item_type,
 						"status":    "Installed",
@@ -1364,7 +1425,7 @@ class Job(Document):
 		vehicle.save(ignore_permissions=True)
 
 		for row in self.item_installed_removed:
-			if not row.item:
+			if not row.item or row.serial_no:
 				continue
 
 			if row.installed_or_removed == "Removed":
@@ -1406,14 +1467,14 @@ class Job(Document):
 		vehicle = frappe.get_doc("Vehicle", self.vehicle_number)
 		if self.flags.selected_branch:
 			vehicle.custom_branch = self.flags.selected_branch
-		vehicle_items = {r.item: r for r in vehicle.get("custom_vehicle_item", [])}
+		vehicle_items = {unit_key(r): r for r in vehicle.get("custom_vehicle_item", []) if not r.serial_no or r.status == "Installed"}
 
 		for row in self.item_installed_removed:
 			is_ch = 1
 			reason = getattr(row, "chargeable_reason", None) or self.chargeable_reason or None
 			desc = getattr(row, "chargeable_reason_description", None) or self.chargeable_reason_description or None
-			if row.item in vehicle_items:
-				vi        = vehicle_items[row.item]
+			if unit_key(row) in vehicle_items:
+				vi        = vehicle_items[unit_key(row)]
 				vi.status = "Installed"
 				vi.date_of_installation   = self.date
 				vi.is_chargeable = 1
@@ -1421,6 +1482,7 @@ class Job(Document):
 				vi.chargeable_reason_description = desc if is_ch else None
 			else:
 				vehicle.append("custom_vehicle_item", {
+					**vehicle_fields(row, self.name),
 					"item":      row.item,
 					"item_type": row.item_type,
 					"status":    "Installed",
@@ -1435,7 +1497,7 @@ class Job(Document):
 		vehicle.flags.updated_from_job_document = 1
 		vehicle.save(ignore_permissions=True)
 		for row in self.item_installed_removed:
-			if row.item:
+			if row.item and not row.serial_no:
 				frappe.db.set_value(
 					"Item",
 					row.item,
@@ -1468,7 +1530,7 @@ class Job(Document):
 
 		# Currently installed items on the vehicle
 		installed_vehicle_items = {
-			r.item: r
+			unit_key(r): r
 			for r in vehicle.get("custom_vehicle_item", [])
 			if r.item and r.status == "Installed"
 		}
@@ -1477,7 +1539,7 @@ class Job(Document):
 		already_installed = [
 			row.item
 			for row in (self.item_installed_removed or [])
-			if row.item and row.installed_or_removed == "Installed" and row.item in installed_vehicle_items
+			if row.item and row.installed_or_removed == "Installed" and unit_key(row) in installed_vehicle_items
 		]
 
 		if already_installed:
@@ -1488,9 +1550,9 @@ class Job(Document):
 			)
 
 		vehicle_items_map = {
-			r.item: r
+			unit_key(r): r
 			for r in vehicle.get("custom_vehicle_item", [])
-			if r.item
+			if r.item and not r.serial_no
 		}
 
 		for row in self.item_installed_removed or []:
@@ -1500,9 +1562,9 @@ class Job(Document):
 			is_ch = 1 if getattr(row, "is_chargeable", 0) else (1 if self.is_chargeable else 0)
 			reason = (getattr(row, "chargeable_reason", None) or self.chargeable_reason or None) if is_ch else None
 			desc = (getattr(row, "chargeable_reason_description", None) or self.chargeable_reason_description or None) if is_ch else None
-			if row.item in vehicle_items_map:
+			if unit_key(row) in vehicle_items_map:
 				# Update status of existing item on vehicle
-				vi = vehicle_items_map[row.item]
+				vi = vehicle_items_map[unit_key(row)]
 				vi.status = "Installed"
 				vi.date_of_installation = self.date
 				vi.date_of_removal = None
@@ -1512,6 +1574,7 @@ class Job(Document):
 			else:
 				# Add new item to vehicle
 				vehicle.append("custom_vehicle_item", {
+					**vehicle_fields(row, self.name),
 					"item": row.item,
 					"item_type": row.item_type,
 					"item_name": row.item_name,
@@ -1530,7 +1593,7 @@ class Job(Document):
 
 		# Lock installed items
 		for row in self.item_installed_removed or []:
-			if row.item and row.installed_or_removed == "Installed":
+			if row.item and not row.serial_no and row.installed_or_removed == "Installed":
 				frappe.db.set_value(
 					"Item",
 					row.item,
@@ -1552,7 +1615,7 @@ class Job(Document):
 		job_items_map = {
 			row.item: row
 			for row in (self.item_installed_removed or [])
-			if row.item
+			if row.item and not row.serial_no
 		}
 
 		for vehicle_row in vehicle.get("custom_vehicle_item", []):
@@ -1604,32 +1667,29 @@ class Job(Document):
 		try:
 			frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (self.customer,))
 			customer = frappe.get_doc("Customer", self.customer)
-			company = customer.get("custom_billing_company") or frappe.defaults.get_global_default("company")
-			price_currency = frappe.db.get_value("Company", company, "default_currency") if company else None
-			if not price_currency:
-				frappe.throw("Set a default currency on the customer's billing company before adding component prices.")
+			from fleet.billing.component_prices import get_selling_price
 			updated = False
 			for row in self.item_installed_removed:
-				if row.installed_or_removed != "Installed":
+				if row.installed_or_removed != "Installed" or row.serial_no:
 					continue
 
-				brand = frappe.db.get_value("Item", row.item, "brand")
-				if not brand:
+				item_group = frappe.db.get_value("Item", row.item, "item_group")
+				if not item_group:
 					continue
-				brand_details = frappe.db.get_value(
-					"Brand", brand, ["custom_billing_price", "custom_price_currency"], as_dict=True
-				) or {}
-				brand_price = flt(brand_details.get("custom_billing_price"))
-				if customer.get("custom_customer_component_price", {"brand": brand}):
+				if customer.get("custom_customer_component_price", {"item_group": item_group}):
+					continue
+				price = get_selling_price(customer, row.item, self.completed_on_support or nowdate())
+				if not price:
 					continue
 				customer.append("custom_customer_component_price", {
-					"brand": brand,
-					"default_price": brand_price,
+					"item_group": item_group,
+					"default_price": price.rate,
+					"use_selling_price": 1,
 					"effective_from": self.completed_on_support or nowdate(),
 					"last_vehicle": self.vehicle_number,
 					"last_job": self.name,
-					"customer_price": brand_price,
-					"price_currency": brand_details.get("custom_price_currency") or price_currency,
+					"customer_price": price.rate,
+					"price_currency": price.currency,
 				})
 				updated = True
 
@@ -1853,7 +1913,7 @@ def get_removable_items(doctype, txt, searchfield, start, page_len, filters):
         if vehicle_name:
             return frappe.db.sql(
                 """
-                SELECT i.name, i.item_name
+                SELECT DISTINCT i.name, i.item_name
                 FROM `tabItem` i
                 INNER JOIN `tabBin` b ON b.item_code = i.name
                 INNER JOIN `tabVehicle Item` vi

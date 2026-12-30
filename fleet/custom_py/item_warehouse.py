@@ -2,6 +2,13 @@ import frappe
 
 
 def update_item_warehouse(item_code, warehouse):
+    from fleet.custom_py.warehouse_company import validate_stock_warehouse
+
+    from fleet.custom_py.accessory_units import SERIES
+
+    if frappe.get_cached_value("Item", item_code, "custom_item_type") in SERIES:
+        return
+    validate_stock_warehouse(warehouse)
     frappe.db.set_value("Item", item_code, "custom_current_warehouse", warehouse)
     frappe.publish_realtime(
         event="item_warehouse_updated",

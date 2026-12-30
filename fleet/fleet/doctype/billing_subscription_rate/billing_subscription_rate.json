@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "customer",
+  "item_group",
   "rate_scope",
   "usd_0",
   "usd_1",
@@ -21,6 +22,13 @@
    "fieldtype": "Link",
    "label": "Customer",
    "options": "Customer"
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "label": "Item Group",
+   "in_list_view": 1
   },
   {
    "fieldname": "rate_scope",

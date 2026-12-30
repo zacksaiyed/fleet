@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import json
 import frappe
 from frappe import _
@@ -42,7 +43,7 @@ def _get_auth():
 
 def _get_tech_warehouse(employee):
     return frappe.db.get_value(
-        "Warehouse", {"custom_employee": employee, "disabled": 0}, "name"
+        "Warehouse", {"custom_employee": employee, "disabled": 0, "company": global_stock_company()}, "name"
     )
 
 

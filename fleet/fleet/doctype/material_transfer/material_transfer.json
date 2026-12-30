@@ -7,6 +7,7 @@
     "engine": "InnoDB",
     "field_order": [
         "purpose",
+        "company",
         "date",
         "column_break_qdkg",
         "accepted_by",
@@ -178,6 +179,15 @@
             "fieldname": "rejected_on",
             "fieldtype": "Datetime",
             "label": "Rejected On",
+            "read_only": 1
+        },
+        {
+            "fieldname": "company",
+            "fieldtype": "Link",
+            "label": "Company",
+            "options": "Company",
+            "reqd": 1,
+            "in_standard_filter": 1,
             "read_only": 1
         }
     ],

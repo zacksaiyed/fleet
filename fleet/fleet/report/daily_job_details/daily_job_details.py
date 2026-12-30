@@ -98,6 +98,7 @@ def get_data(filters=None):
             COALESCE(j.swap_model, '') as swap_model,
             COALESCE(jitm.item, '') AS item,
             COALESCE(jitm.item_name, '') AS item_name,
+            jitm.serial_no,
             COALESCE(jitm.installed_or_removed, '') AS installed_or_removed,
             COALESCE(jitm.item_type, '') AS item_type,
             COALESCE(jitm.removal_reason, '') AS removal_reason,
@@ -144,7 +145,7 @@ def get_data(filters=None):
             """
             SELECT
                 parent as job,
-                COALESCE(item, '') as item,
+                COALESCE(item, '') as item, serial_no,
                 COALESCE(item_name, '') as item_name,
                 'Removed' as installed_or_removed,
                 COALESCE(item_type, '') as item_type,
@@ -179,7 +180,7 @@ def get_data(filters=None):
                     "model": base.model,
                     "swap_make": base.swap_make,
                     "swap_model": base.swap_model,
-                    "item": ri.item,
+                    "item": ri.item, "serial_no": ri.serial_no,
                     "item_name": ri.item_name,
                     "installed_or_removed": "Removed",
                     "item_type": ri.item_type,
@@ -334,7 +335,7 @@ def get_data(filters=None):
                 and row.installed_or_removed != "Installed"
             )
         ):
-            removed_items_by_job.setdefault(row.job, set()).add(row.item)
+            removed_items_by_job.setdefault(row.job, set()).add((row.item, row.get("serial_no") or None))
 
             # -------------------------------------------------
             # GPS REMOVED
@@ -390,7 +391,7 @@ def get_data(filters=None):
 
                 temp_row["removed_accessories"] = append_value(
                     temp_row.get("removed_accessories"),
-                    row.item_name
+                    accessory_label(row.item_name, row.get("serial_no"))
                 )
 
         # =====================================================
@@ -403,7 +404,7 @@ def get_data(filters=None):
         # =====================================================
 
         else:
-            installed_items_by_job.setdefault(row.job, set()).add(row.item)
+            installed_items_by_job.setdefault(row.job, set()).add((row.item, row.get("serial_no") or None))
 
             # -------------------------------------------------
             # GPS INSTALLED
@@ -459,7 +460,7 @@ def get_data(filters=None):
 
                 temp_row["accessories"] = append_value(
                     temp_row.get("accessories"),
-                    row.item_name
+                    accessory_label(row.item_name, row.get("serial_no"))
                 )
 
         final_data[row.job] = temp_row
@@ -592,7 +593,7 @@ def get_data(filters=None):
                     temp_row.get(
                         "new_vehicle_accessories"
                     ),
-                    item_name
+                    accessory_label(item_name, item_row.get("serial_no"))
                 )
 
         final_data[job_name] = temp_row
@@ -624,7 +625,7 @@ def get_data(filters=None):
                     "parent": ["in", vehicles_list],
                     "status": "Installed"
                 },
-                fields=["parent", "item", "item_type"]
+                fields=["parent", "item", "item_type", "serial_no"]
             )
 
             v_item_codes = list({
@@ -658,13 +659,14 @@ def get_data(filters=None):
                 for vi in vehicle_items_by_veh[veh]:
                     if not vi.item:
                         continue
-                    if vi.item in already_installed or vi.item in removed_in_job:
+                    key = (vi.item, vi.serial_no or None)
+                    if key in already_installed or key in removed_in_job:
                         continue
 
-                    already_installed.add(vi.item)
+                    already_installed.add(key)
 
                     it_meta = v_item_data.get(vi.item) or {}
-                    it_name = it_meta.get("item_name") or vi.item
+                    it_name = accessory_label(it_meta.get("item_name") or vi.item, vi.serial_no)
 
                     if vi.item_type == "GPS Device":
                         gps_imei = it_meta.get("custom_imei_no") or vi.item
@@ -893,3 +895,8 @@ def get_columns(filters=None):
             "width": 200
         }
     ]
+
+def accessory_label(name, serial):
+    if serial and frappe.has_permission("Serial No", "read", doc=serial):
+        return f"{name} ({serial})"
+    return name

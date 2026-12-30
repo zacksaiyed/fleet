@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 # Copyright (c) 2026, XBarq Technologies and contributors
 # For license information, please see license.txt
 
@@ -232,7 +233,7 @@ def sync_jobs_assigned_technician(task_name, new_employee):
         return
 
     user_id = frappe.db.get_value("Employee", new_employee, "user_id")
-    tech_warehouse = frappe.db.get_value("Warehouse", {"custom_employee": new_employee}, "name")
+    tech_warehouse = frappe.db.get_value("Warehouse", {"custom_employee": new_employee, "company": global_stock_company()}, "name")
 
     # Fetch employee full name explicitly
     technician_name = frappe.db.get_value("Employee", new_employee, "employee_name")

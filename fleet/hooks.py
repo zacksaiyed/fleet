@@ -4,7 +4,17 @@ app_publisher = "XBarq Technologies"
 app_description = "Fleet Management"
 app_email = "info@xbarq.in"
 app_license = "mit"
-app_home = "/fleet-track"
+app_home = "/app/fleet-track"
+app_logo_url = "/assets/fleet/images/gps-svgrepo-com.svg"
+
+add_to_apps_screen = [
+    {
+        "name": app_name,
+        "logo": app_logo_url,
+        "title": app_title,
+        "route": app_home,
+    }
+]
 
 # Apps
 # ------------------
@@ -57,7 +67,11 @@ doctype_js = {
   "Vehicle"     : "public/js/vehicle.js",
   "Customer"    : "public/js/customer.js",
   "Sales Invoice": "public/js/sales_invoice.js",
-  "Payment Entry": "public/js/payment_entry.js"
+  "Sales Order": "public/js/sales_order.js",
+  "Payment Entry": "public/js/payment_entry.js",
+  "Fleet Billing Settings": "public/js/fleet_billing_settings.js",
+  "Vehicle Activities": "public/js/vehicle_activities.js",
+  "Vehicle Activity Details": "public/js/vehicle_activity_details.js"
 }
 
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
@@ -99,6 +113,10 @@ home_page = "app/fleet-track"
 # ----------
 
 # add methods and filters to jinja environment
+jinja = {
+    "methods": ["fleet.printing.account_summary.get_customer_account_summary"],
+}
+
 # jinja = {
 # 	"methods": "fleet.utils.jinja_methods",
 # 	"filters": "fleet.utils.jinja_filters"
@@ -226,6 +244,7 @@ doc_events = {
     "Customer": {
         "autoname": "fleet.custom_py.customer_custom.autoname_customer",
         "validate": [
+            "fleet.custom_py.subscription_rates.validate_customer_rates",
             "fleet.override.customer_warehouse.validate",
             "fleet.custom_py.customer_custom.validate_customer",
             "fleet.custom_py.billing_subscription_rate.validate_customer"
@@ -234,6 +253,7 @@ doc_events = {
             "fleet.override.customer_warehouse.set_customer_warehouse",
         ],
         "on_update": [
+            "fleet.custom_py.subscription_rates.log_customer_rates",
             "fleet.override.customer_warehouse.set_customer_warehouse",
             "fleet.custom_py.customer_custom.on_update",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update",
@@ -247,46 +267,68 @@ doc_events = {
         "on_update": "fleet.custom_py.billing_subscription_rate.on_setting_update"
     },
 
+    "Stock Entry": {"before_cancel": "fleet.custom_py.accessory_units.prevent_job_stock_cancel"},
+    "Serial and Batch Bundle": {"validate": "fleet.custom_py.accessory_units.validate_bundle"},
     "Item": {
         "before_insert": "fleet.override.item.generate_item_details",
         "before_validate": "fleet.override.item.set_item_group_from_type",
-        "on_update": "fleet.override.item.on_item_update"
-    },
-    "Brand": {
-        "on_update": "fleet.override.item.on_brand_update"
+        "on_update": [
+            "fleet.override.item.on_item_update",
+            "fleet.custom_py.device_classification_logs.on_sim_update",
+        ]
     },
     "Payment Ledger Entry": {
-        "on_update": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_update": "fleet.custom_py.billing.refresh_paid_billing_flags"
     },
     "Payment Entry": {
         "on_submit": [
-            "fleet.api.billing.refresh_paid_billing_flags",
+            "fleet.custom_py.billing.refresh_paid_billing_flags",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_payment_entry_submit"
         ],
-        "on_cancel": "fleet.api.billing.refresh_paid_billing_flags",
-        "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_cancel": "fleet.custom_py.billing.refresh_paid_billing_flags",
+        "on_update_after_submit": "fleet.custom_py.billing.refresh_paid_billing_flags"
     },
     "Journal Entry": {
-        "on_submit": "fleet.api.billing.refresh_paid_billing_flags",
-        "on_cancel": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_submit": "fleet.custom_py.billing.refresh_paid_billing_flags",
+        "on_cancel": "fleet.custom_py.billing.refresh_paid_billing_flags"
+    },
+    "Sales Order": {
+        "validate": [
+            "fleet.custom_py.sales_order.validate_vehicle_customer",
+            "fleet.custom_py.sales_order.validate_installation_charges",
+            "fleet.custom_py.sales_order_advance.validate_order",
+        ]
     },
     "Sales Invoice": {
+        "onload": "fleet.custom_py.invoice_installation_details.ensure_installation_details",
+        "before_validate": [
+            "fleet.custom_py.sales_order_payments.apply_customer_subscription_rates",
+            "fleet.custom_py.cross_currency_advances.prepare_cross_currency_advances",
+            "fleet.custom_py.sales_order_payments.enable_order_advance_allocation",
+            "fleet.custom_py.invoice_installation_details.ensure_installation_details",
+        ],
         "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
         "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
-        "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
+        "on_update_after_submit": "fleet.custom_py.billing.refresh_paid_billing_flags",
         "validate": [
-            "fleet.api.billing.clear_installation_rate_codes",
-            "fleet.api.billing.process_sales_invoice_vehicle_logic",
-            "fleet.api.advance_outstanding.update_summary"
+            "fleet.custom_py.sales_order_advance.prepare_invoice",
+            "fleet.custom_py.billing.clear_installation_rate_codes",
+            "fleet.custom_py.accessory_billing.validate_invoice",
+            "fleet.custom_py.billing.process_sales_invoice_vehicle_logic",
+            "fleet.custom_py.advance_outstanding.update_summary"
         ],
-        "before_save": "fleet.api.billing.set_pending_customer_approval_date",
-        "before_submit": "fleet.api.billing.before_sales_invoice_submit",
+        "before_save": "fleet.custom_py.billing.set_pending_customer_approval_date",
+        "before_submit": [
+            "fleet.custom_py.zra_sales_guard.prepare_sales_submit",
+            "fleet.custom_py.billing.before_sales_invoice_submit",
+            "fleet.custom_py.sales_order_advance.check_invoice_overlap"
+        ],
         "on_submit": [
-            "fleet.api.billing.on_sales_invoice_submit",
+            "fleet.custom_py.billing.on_sales_invoice_submit",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit"
         ],
-        "on_cancel": "fleet.api.billing.on_sales_invoice_cancel"
+        "on_cancel": "fleet.custom_py.billing.on_sales_invoice_cancel"
     }
 }
 
@@ -322,7 +364,7 @@ scheduler_events = {
         ],
 
         "0 1 1 * *": [
-            "fleet.api.classification_scheduler.generate_vehicle_classification_logs"
+            "fleet.custom_py.classification_scheduler.generate_vehicle_classification_logs"
         ]
     },
     "daily": [
@@ -414,6 +456,7 @@ on_session_creation = "fleet.mobile_api.auth.enforce_simultaneous_sessions"
 # }
 
 fixtures = [
+    {"dt": "Pricing Rule", "filters": [["name", "in", ["PRLE-0001", "PRLE-0002", "PRLE-0003", "PRLE-0004"]]]},
     {"dt": "Role", "filters": [["name", "in", ["Technician", "Material Transfer User", "Fleet Administrator", "Fleet Manager", "Administrator Application"]]]},
     {"dt": "Notification", "filters": [
         ["name", "in", ["Fleet Invoice Pending Approval PDF", "Fleet Final Invoice PDF"]]

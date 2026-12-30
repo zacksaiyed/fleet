@@ -36,6 +36,9 @@ FIELD_ALIASES = {
 		"item",
 		"item code",
 		"item_code",
+		"gps item",
+		"gps_item",
+		"gps",
 		"sim",
 		"sim item",
 		"sim_item",
@@ -241,8 +244,6 @@ class VehicleActivities(Document):
 		item = self._get_item(raw_item)
 		if not item:
 			return self._row_error(f"Item not found: {raw_item}", meta, vehicle=vehicle, item=raw_item)
-		if frappe.db.get_value("Item", item, "custom_item_type") != "SIM":
-			return self._row_error("Only SIM items are allowed.", meta, vehicle=vehicle, item=item)
 		vehicle_customer = frappe.db.get_value("Vehicle", vehicle, "custom_customer")
 		if self.customer and self.customer != vehicle_customer:
 			return self._row_error("Vehicle does not belong to the selected customer.", meta, vehicle=vehicle)
@@ -268,9 +269,14 @@ class VehicleActivities(Document):
 						item=item,
 					)
 
+		from fleet.custom_py.device_classification_logs import is_subscription_device
+		gps_item = item if is_subscription_device(item) else None
 		from fleet.fleet.doctype.vehicle_activity_details.vehicle_activity_details import validate_sim_activity
 
 		try:
+			from fleet.custom_py.gps_activity_import import resolve_activity_sim
+
+			item = resolve_activity_sim(vehicle, item, activity_date)
 			validate_sim_activity(vehicle, item, activity_date)
 		except frappe.ValidationError as exc:
 			return self._row_error(str(exc), meta, vehicle=vehicle, item=item)
@@ -298,6 +304,7 @@ class VehicleActivities(Document):
 				"vehicle": vehicle,
 				"last_activity_date": activity_date,
 				"item": item,
+				"gps_item": gps_item,
 			}
 		}
 
@@ -348,19 +355,30 @@ class VehicleActivities(Document):
 		existing_docs = frappe.get_all(
 			"Vehicle Activity Details",
 			filters={"vehicle_activity": self.name},
-			fields=["name", "vehicle", "customer", "item", "last_activity_date"]
+			fields=["name", "vehicle", "customer", "item", "gps_item", "last_activity_date"]
 		)
 
 		# Map existing docs by a unique key tuple (vehicle, customer, item) -> (doc_name, last_activity_date)
 		def get_key(doc):
-			return (doc.get("vehicle"), doc.get("customer"), doc.get("item"))
+			return (doc.get("vehicle"), doc.get("customer"), doc.get("item"), doc.get("gps_item"))
 
 		existing_map = {get_key(d): (d.name, d.get("last_activity_date")) for d in existing_docs}
 		keep_doc_names = set()
+		activities = getattr(self.flags, "parsed_activities", [])
+		from fleet.custom_py.gps_activity_import import find_saved_activity
+
+		for vehicle in sorted({row["vehicle"] for row in activities if row.get("vehicle")}):
+			frappe.db.get_value("Vehicle", vehicle, "name", for_update=True)
 
 		# Match parsed activities against existing ones
-		for row in getattr(self.flags, "parsed_activities", []):
-			key = (row.get("vehicle"), row.get("customer"), row.get("item"))
+		for row in activities:
+			key = get_key(row)
+			duplicate = find_saved_activity(row)
+			if duplicate:
+				keep_doc_names.add(duplicate)
+				if key in existing_map:
+					keep_doc_names.add(existing_map[key][0])
+				continue
 
 			if key in existing_map:
 				# Already exists! Mark it to keep.
@@ -396,6 +414,7 @@ class VehicleActivities(Document):
 					"vehicle": row.get("vehicle"),
 					"last_activity_date": row.get("last_activity_date"),
 					"item": row.get("item"),
+					"gps_item": row.get("gps_item"),
 					"vehicle_activity": self.name,
 				}).insert(ignore_permissions=True)
 
@@ -421,7 +440,8 @@ class VehicleActivities(Document):
 	def _get_vehicle(self, value):
 		normalized = (value or "").replace(" ", "").upper()
 		return (
-			frappe.db.exists("Vehicle", normalized)
+			frappe.db.exists("Vehicle", value)
+			or frappe.db.exists("Vehicle", normalized)
 			or frappe.db.get_value("Vehicle", {"license_plate": normalized}, "name")
 			or frappe.db.get_value("Vehicle", {"license_plate": value}, "name")
 		)
@@ -498,11 +518,12 @@ def run_import_in_background(doc_name):
 	doc._sync_activity_detail_docs()
 
 
-@frappe.whitelist()
-def download_errors(name):
+@frappe.whitelist(methods=["GET"])
+def download_errors(name: str):
 	from frappe.utils.xlsxutils import build_xlsx_response
 
 	doc = frappe.get_doc("Vehicle Activities", name)
+	doc.check_permission("read")
 	errors = doc.get("vehicle_activity_error_details") or []
 
 	rows = [
@@ -545,7 +566,7 @@ def download_errors(name):
 
 @frappe.whitelist(methods=["GET"])
 def download_sim_activity_sheet(customer: str) -> None:
-	from fleet.api.vehicle_billing_report import download_report
+	from fleet.custom_py.vehicle_billing_report import download_report
 
 	frappe.has_permission("Vehicle Activity Details", "export", throw=True)
 	download_report(customer=customer)

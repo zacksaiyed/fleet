@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import re
 import frappe
 from frappe import _
@@ -76,37 +77,46 @@ def set_component_price_currencies(doc):
 
 
 def set_component_default_prices(doc):
-    rows = doc.get("custom_customer_component_price", [])
-    brands = list({row.brand for row in rows if row.brand})
-    details = {brand.name: brand for brand in frappe.get_all(
-        "Brand", filters={"name": ["in", brands]},
-        fields=["name", "custom_billing_price", "custom_item_type", "custom_price_currency"]
-    )} if brands else {}
-    for row in rows:
-        brand = details.get(row.brand) or {}
-        row.default_price = flt(brand.get("custom_billing_price"))
-        row.default_price_currency = brand.get("custom_price_currency")
-        row.item_type = brand.get("custom_item_type")
+    from fleet.billing.component_prices import update_customer_defaults
+
+    update_customer_defaults(doc)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_component_selling_price(customer: str, item_group: str, company: str = "", date: str = ""):
+    from fleet.billing.component_prices import get_group_price
+
+    if customer and not customer.startswith("new-"):
+        doc = frappe.get_doc("Customer", customer)
+        doc.check_permission("write")
+    else:
+        frappe.has_permission("Customer", "create", throw=True)
+        doc = frappe.new_doc("Customer")
+        if company:
+            frappe.get_doc("Company", company).check_permission("read")
+        doc.custom_billing_company = company
+    frappe.get_doc("Item Group", item_group).check_permission("read")
+    return get_group_price(doc, item_group, date or today()) or {}
 
 
 def validate_component_price_periods(doc):
     rows = doc.get("custom_customer_component_price", [])
     for index, row in enumerate(rows):
-        if not row.brand:
-            frappe.throw(_("Select a brand for every customer component price."))
+        if not row.item_group:
+            frappe.throw(_("Select an Item Group for every customer component price."))
         start = getdate(row.effective_from) if row.effective_from else None
         end = getdate(row.effective_to) if row.effective_to else None
         if start and end and end < start:
             frappe.throw(_("Component price Effective To cannot be before Effective From."))
         for previous in rows[:index]:
-            if previous.brand != row.brand:
+            if previous.item_group != row.item_group:
                 continue
             if (previous.effective_to and start and getdate(previous.effective_to) < start) or (
                 end and previous.effective_from and end < getdate(previous.effective_from)
             ):
                 continue
             if flt(previous.customer_price) != flt(row.customer_price) or previous.price_currency != row.price_currency:
-                frappe.throw(_("Conflicting component prices for brand {0}. Use non-overlapping effective dates.").format(row.brand))
+                frappe.throw(_("Conflicting component prices for Item Group {0}. Use non-overlapping effective dates.").format(row.item_group))
 
 
 def on_update(doc, method=None):
@@ -150,7 +160,7 @@ def track_invoice_frequency_change(doc):
                     cycle_start_date = add_days(getdate(last_billed), 1)
                 else:
                     # Agar installation ke baad pehla bill hai toh default start date laayein
-                    from fleet.api.billing import get_default_billing_start_date
+                    from fleet.custom_py.billing import get_default_billing_start_date
                     default_start = get_default_billing_start_date(doc.name)
 
                     if default_start:
@@ -161,7 +171,7 @@ def track_invoice_frequency_change(doc):
                 # Agar pending din hain toh bill generate karo
                 if cycle_start_date <= cycle_end_date:
                     try:
-                        from fleet.api.billing import generate_customer_invoice
+                        from fleet.custom_py.billing import generate_customer_invoice
 
                         generate_customer_invoice(
                             customer_id=doc.name,
@@ -178,13 +188,13 @@ def track_invoice_frequency_change(doc):
 
 def create_customer_warehouse(customer_name):
     """Sahi fieldname (custom_customer_name) ke saath Warehouse check aur create karna"""
-    existing = frappe.db.get_value("Warehouse", {"custom_customer_name": customer_name}, "name")
+    existing = frappe.db.get_value("Warehouse", {"custom_customer_name": customer_name, "company": global_stock_company()}, "name")
     
     if not existing:
         wh = frappe.get_doc({
             "doctype": "Warehouse",
             "warehouse_name": f"{customer_name} - S",
-            "company": frappe.defaults.get_global_default("company") or "SyncWave Corporation",
+            "company": global_stock_company(),
             "custom_customer_name": customer_name,
             "warehouse_type": "Transit",
         })
@@ -198,11 +208,12 @@ def prepare_price_history_logs(doc):
     
     if doc.is_new() or not doc.get_doc_before_save():
         for row in doc.get("custom_customer_component_price") or []:
-            if row.get("brand") and row.get("customer_price"):
+            if row.get("item_group"):
                 doc.flags.pending_price_logs.append({
-                    "brand": row.brand,
+                    "item_group": row.item_group,
                     "customer_price": flt(row.customer_price),
                     "price_currency": row.get("price_currency"),
+                    "use_selling_price": row.get("use_selling_price"),
                     "effective_from": row.effective_from,
                     "effective_to": row.effective_to
                 })
@@ -212,20 +223,21 @@ def prepare_price_history_logs(doc):
     old_prices = {}
 
     for old_row in old_doc.get("custom_customer_component_price") or []:
-        if old_row.get("brand"):
+        if old_row.get("item_group"):
             old_prices[old_row.name] = {
-                "brand": old_row.brand,
+                "item_group": old_row.item_group,
                 "price": flt(old_row.customer_price),
                 "currency": old_row.get("price_currency"),
+                "use_selling_price": old_row.get("use_selling_price"),
                 "from": str(old_row.effective_from or ""),
                 "to": str(old_row.effective_to or "")
             }
 
     for current_row in doc.get("custom_customer_component_price") or []:
-        if not current_row.get("brand"):
+        if not current_row.get("item_group"):
             continue
             
-        brand_name = str(current_row.brand)
+        group_name = str(current_row.item_group)
         old_data = old_prices.get(current_row.name)
         
         c_price = flt(current_row.customer_price)
@@ -235,7 +247,9 @@ def prepare_price_history_logs(doc):
         needs_log = False
         if not old_data:
             needs_log = True 
-        elif brand_name != old_data["brand"]:
+        elif group_name != old_data["item_group"]:
+            needs_log = True
+        elif current_row.get("use_selling_price") != old_data["use_selling_price"]:
             needs_log = True
         elif c_price != old_data["price"]:
             needs_log = True 
@@ -246,8 +260,9 @@ def prepare_price_history_logs(doc):
 
         if needs_log:
             doc.flags.pending_price_logs.append({
-                "brand": brand_name,
+                "item_group": group_name,
                 "customer_price": current_row.customer_price,
+                "use_selling_price": current_row.get("use_selling_price"),
                 "price_currency": current_row.get("price_currency"),
                 "effective_from": current_row.effective_from,
                 "effective_to": current_row.effective_to
@@ -260,22 +275,24 @@ def save_pending_history_logs(doc):
         for log in doc.flags.pending_price_logs:
             create_history_log(
                 customer=doc.name,
-                brand=log["brand"],
+                item_group=log["item_group"],
                 customer_price=log["customer_price"],
                 price_currency=log.get("price_currency"),
+                use_selling_price=log.get("use_selling_price"),
                 effective_from=log["effective_from"],
                 effective_to=log["effective_to"]
             )
         doc.flags.pending_price_logs = []
 
 
-def create_history_log(customer, brand, customer_price, effective_from, effective_to, price_currency=None):
+def create_history_log(customer, item_group, customer_price, effective_from, effective_to, price_currency=None, use_selling_price=0):
 
     history_doc = frappe.get_doc({
         "doctype": "Customer Component Price History",
         "customer": customer,
-        "brand": str(brand).strip(),
+        "item_group": str(item_group).strip(),
         "rate": customer_price,
+        "use_selling_price": use_selling_price,
         "price_currency": price_currency,
         "effective_from": effective_from,
         "effective_to": effective_to,
@@ -319,39 +336,39 @@ def sync_vehicle_component_prices(doc, method=None):
     if not doc.custom_customer:
         return
     installed = {
-        row.item: row for row in doc.get("custom_vehicle_item", [])
-        if row.item and row.status == "Installed"
+        row.item.rstrip(" "): row for row in doc.get("custom_vehicle_item", [])
+        if row.item and row.status == "Installed" and not row.get("serial_no")
     }
     if not installed:
         return
     items = frappe.get_all(
         "Item", filters={"name": ["in", list(installed)]},
-        fields=["name", "brand", "custom_default_billing_price", "custom_default_billing_currency"],
+        fields=["name", "item_group"],
     )
-    brands = list({item.brand for item in items if item.brand})
-    if not brands:
-        return
-    prices = {row.name: row for row in frappe.get_all(
-        "Brand", filters={"name": ["in", brands]}, fields=["name", "custom_billing_price", "custom_price_currency"]
-    )}
     frappe.db.sql("SELECT name FROM `tabCustomer` WHERE name = %s FOR UPDATE", (doc.custom_customer,))
     customer = frappe.get_doc("Customer", doc.custom_customer)
-    existing = {row.brand for row in customer.get("custom_customer_component_price", [])}
+    existing = {row.item_group for row in customer.get("custom_customer_component_price", [])}
     changed = False
     for item in items:
-        brand = item.brand
-        if brand not in prices or brand in existing:
+        item_group = item.item_group
+        if not item_group or item_group in existing:
             continue
-        installation = installed[item.name]
+        installation = installed[item.name.rstrip(" ")]
+        from fleet.billing.component_prices import get_selling_price
+        effective_from = installation.get("date_of_installation") or installation.date or today()
+        price = get_selling_price(customer, item.name, effective_from)
+        if not price:
+            continue
         customer.append("custom_customer_component_price", {
-            "brand": brand,
-            "default_price": flt(prices[brand].custom_billing_price),
-            "customer_price": flt(prices[brand].custom_billing_price),
-            "price_currency": prices[brand].custom_price_currency or "ZMW",
-            "effective_from": installation.get("date_of_installation") or installation.date or today(),
+            "item_group": item_group,
+            "default_price": price.rate,
+            "customer_price": price.rate,
+            "price_currency": price.currency,
+            "effective_from": effective_from,
+            "use_selling_price": 1,
             "last_vehicle": doc.name,
         })
-        existing.add(brand)
+        existing.add(item_group)
         changed = True
     if changed:
         customer.save(ignore_permissions=True)

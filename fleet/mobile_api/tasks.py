@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import re
 import json
 import base64
@@ -439,7 +440,7 @@ def get_profile() -> dict:
 
     emp = frappe.get_doc("Employee", employee)
     warehouse = frappe.db.get_value(
-        "Warehouse", {"custom_employee": employee, "disabled": 0}, "name"
+        "Warehouse", {"custom_employee": employee, "disabled": 0, "company": global_stock_company()}, "name"
     )
 
     return {
@@ -1026,7 +1027,7 @@ def create_job_for_task(
         return _error(404, "NOT_FOUND", "Task not found or you are not assigned to it.")
 
     tech_warehouse = frappe.db.get_value(
-        "Warehouse", {"custom_employee": employee, "disabled": 0}, "name"
+        "Warehouse", {"custom_employee": employee, "disabled": 0, "company": global_stock_company()}, "name"
     )
 
     vehicle_number = vehicle_number.replace(" ", "").upper() if vehicle_number else None
@@ -1035,7 +1036,7 @@ def create_job_for_task(
     customer_warehouse = None
     if customer:
         customer_warehouse = frappe.db.get_value(
-            "Warehouse", {"custom_customer_name": customer, "disabled": 0}, "name"
+            "Warehouse", {"custom_customer_name": customer, "disabled": 0, "company": global_stock_company()}, "name"
         )
 
     # Validate vehicle-customer linkage and auto-fetch vehicle details

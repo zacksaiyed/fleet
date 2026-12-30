@@ -10,7 +10,11 @@
   "month",
   "classification_type",
   "local_last_activity_date",
-  "cb_last_activity_date"
+  "cb_last_activity_date",
+  "item_group",
+  "device_item",
+  "local_days",
+  "cb_days"
  ],
  "fields": [
   {
@@ -57,6 +61,34 @@
    "label": "CB Last Activity Date",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "label": "Item Type",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "device_item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Device Item",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "local_days",
+   "fieldtype": "Int",
+   "label": "Local Days",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_days",
+   "fieldtype": "Int",
+   "label": "CB Days",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

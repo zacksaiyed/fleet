@@ -9,7 +9,13 @@ function update_conversion_requirements(frm) {
 }
 
 frappe.ui.form.on("Customer", {
+    setup(frm) {
+        frm.set_query("item_group", "custom_subscription_rates", () => ({
+            filters: { is_group: 0, custom_is_subscription: 1 },
+        }));
+    },
     refresh(frm) {
+        update_subscription_rate_visibility(frm);
         for (const row of frm.doc.custom_customer_component_price || []) {
             row.__previous_price_currency = row.price_currency || "ZMW";
         }
@@ -102,7 +108,7 @@ frappe.ui.form.on("Customer", {
             frappe.validated = false; // Save ko yahin rok dein
             
             frappe.call({
-                method: "fleet.api.billing.check_tpin_existence",
+                method: "fleet.custom_py.billing.check_tpin_existence",
                 args: {
                     tpin: frm.doc.custom_tpin,
                     docname: frm.doc.name,
@@ -143,7 +149,7 @@ frappe.ui.form.on("Customer", {
     
     custom_generate_pending_invoice(frm) {
         frappe.call({
-            method: "fleet.api.billing.generate_customer_invoice",
+            method: "fleet.custom_py.billing.generate_customer_invoice",
             args: {
                 customer_id: frm.doc.name
             },
@@ -167,6 +173,15 @@ frappe.ui.form.on("Customer", {
         });
     }
 });
+
+async function update_subscription_rate_visibility(frm) {
+    const groups = await frappe.db.get_list("Item Group", {
+        filters: { is_group: 0, custom_is_subscription: 1 }, fields: ["name"], limit: 1,
+    });
+    const visible = Boolean(groups.length || (frm.doc.custom_subscription_rates || []).length);
+    frm.toggle_display("custom_subscription_rates", visible);
+    frm.toggle_display("custom_section_break_blb58", visible);
+}
 
 frappe.ui.form.on("Customer Branch Details", {
     branches_add(frm) {
@@ -213,7 +228,7 @@ function show_vehicle_invoice_dialog(frm) {
         
         frappe.model.with_doctype("Vehicle Invoice Detail", function() {
             frappe.call({
-                method: "fleet.api.billing.get_default_billing_start_date",
+                method: "fleet.custom_py.billing.get_default_billing_start_date",
                 args: { customer_id: frm.doc.name },
                 callback: async function(r) {
                     let default_from_date = r.message || "";
@@ -332,7 +347,7 @@ function show_vehicle_invoice_dialog(frm) {
                                 selected_vehicles = values.vehicles.map(row => row.vehicle).filter(Boolean);
                             }
                             frappe.call({
-                                method: "fleet.api.billing.generate_customer_invoice",
+                                method: "fleet.custom_py.billing.generate_customer_invoice",
                                 args: {
                                     customer_id: frm.doc.name,
                                     company: values.company,
@@ -448,7 +463,7 @@ function show_advance_invoice_dialog(frm) {
                                 reqd: 1,
                                 get_query() {
                                     return {
-                                        query: "fleet.api.advance_invoice.get_eligible_advance_vehicles",
+                                        query: "fleet.custom_py.advance_invoice.get_eligible_advance_vehicles",
                                         filters: {
                                             customer: frm.doc.name,
                                             from_date: dialog.get_value("from_date"),
@@ -471,7 +486,7 @@ function show_advance_invoice_dialog(frm) {
                     }));
 
                     frappe.call({
-                        method: "fleet.api.advance_invoice.create_advance_invoice",
+                        method: "fleet.custom_py.advance_invoice.create_advance_invoice",
                         type: "POST",
                         args: {
                             customer: frm.doc.name,
@@ -600,21 +615,30 @@ function load_vehicle_activities(frm) {
 }
 
 frappe.ui.form.on("Customer Component Price", {
-    async brand(frm, cdt, cdn) {
+    async item_group(frm, cdt, cdn) {
         const row = locals[cdt][cdn];
-        const brand = row.brand;
-        if (!brand) return;
-        const { message } = await frappe.db.get_value("Brand", brand,
-            ["custom_billing_price", "custom_price_currency", "custom_item_type"]);
-        if (!message || row.brand !== brand) return;
-        await frappe.model.set_value(cdt, cdn, {
-            default_price: message.custom_billing_price || 0,
-            default_price_currency: message.custom_price_currency,
-            item_type: message.custom_item_type,
-            customer_price: message.custom_billing_price || 0,
-            price_currency: message.custom_price_currency || "ZMW"
+        if (!row.item_group) return;
+        const item_group = row.item_group;
+        const { message } = await frappe.call({
+            method: "fleet.custom_py.customer_custom.get_component_selling_price",
+            type: "GET",
+            args: {
+                customer: frm.is_new() ? "" : frm.doc.name,
+                company: frm.doc.custom_billing_company,
+                item_group,
+                date: row.effective_from || frappe.datetime.get_today()
+            }
         });
-        row.__previous_price_currency = message.custom_price_currency || "ZMW";
+        if (row.item_group !== item_group) return;
+        row.__previous_price_currency = message.currency || "ZMW";
+        await frappe.model.set_value(cdt, cdn, {
+            default_price: message.rate || 0,
+            default_price_currency: message.currency,
+            item_type: item_group,
+            use_selling_price: 1,
+            customer_price: message.rate || 0,
+            price_currency: message.currency || "ZMW"
+        });
     },
     custom_customer_component_price_add(frm, cdt, cdn) {
         const row = locals[cdt][cdn];

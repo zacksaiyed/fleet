@@ -4,6 +4,7 @@
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
+fleet.patches.preserve_item_group_billing_flags
 fleet.patches.vehicle_renaming_patch
 # Customizations sync later in Frappe; each Fleet data patch calls
 # fleet.patches.schema.ensure_custom_fields before accessing custom columns.
@@ -53,10 +54,24 @@ fleet.patches.remove_customer_partial_billing_checkbox
 fleet.patches.remove_customer_empty_column
 fleet.patches.backfill_component_price_currency
 fleet.patches.fix_final_invoice_notification_event
+fleet.patches.ensure_billing_item_groups
 fleet.patches.map_item_types_to_item_groups
 fleet.patches.backfill_component_item_type_brand
 fleet.patches.backfill_item_model_currency
 fleet.patches.backfill_item_billing_currency
+fleet.patches.backfill_missing_customer_billing_company
+
+fleet.patches.add_company_usd_receivable_account
+
+fleet.patches.sync_item_form_layout
+
+fleet.patches.add_company_store_warehouse
+
+# Site-specific ZAR relabelling requires a verified preview and separate execution.
+
+fleet.patches.sync_digitax_schema_before_backfill
+
+fleet.patches.allow_completed_job_material_transfer
 
 fleet.patches.add_application_administrator_role
 
@@ -66,6 +81,42 @@ fleet.patches.rename_customers_to_ttz_series
 fleet.patches.seed_item_type_billing_rules
 
 fleet.patches.add_customer_approval_workflow_action
+
+fleet.patches.resolve_approved_item_group_prices
+fleet.patches.migrate_component_prices_to_item_group
+
+fleet.patches.use_erpnext_component_selling_prices
+
+fleet.patches.add_item_import_purchase_link
 fleet.patches.backfill_employee_designations
 fleet.patches.backfill_user_designations
 fleet.patches.remove_sales_invoice_additional_charges_table
+fleet.patches.remove_customer_vat_applicable
+
+fleet.patches.add_sales_order_vehicle_fields
+
+fleet.patches.sync_sales_order_billing_configuration
+
+fleet.patches.add_sales_order_advance_billing
+
+fleet.patches.backfill_vehicle_component_prices
+
+fleet.patches.backfill_missing_installation_dates
+
+fleet.patches.add_customer_subscription_rates
+
+fleet.patches.add_item_group_default_subscription_rates
+
+fleet.patches.split_system_subscription_rates
+
+fleet.patches.add_cross_currency_order_advances
+
+fleet.patches.remove_item_custom_model
+
+fleet.patches.remove_item_lumpsum_checkbox
+
+fleet.patches.add_device_classification_logs
+
+fleet.patches.remove_combined_classification_logs
+
+fleet.patches.sync_effective_device_history

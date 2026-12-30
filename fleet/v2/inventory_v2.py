@@ -1,3 +1,6 @@
+from fleet.custom_py.accessory_units import expand_serial_rows, warehouse_serials
+from fleet.custom_py.stock_reservations import pending_transfers
+from fleet.custom_py.warehouse_company import global_stock_company
 import json
 import frappe
 from frappe import _
@@ -42,7 +45,7 @@ def _get_auth():
 
 def _get_tech_warehouse(employee):
     return frappe.db.get_value(
-        "Warehouse", {"custom_employee": employee, "disabled": 0}, "name"
+        "Warehouse", {"custom_employee": employee, "disabled": 0, "company": global_stock_company()}, "name"
     )
 
 
@@ -221,6 +224,7 @@ def get_my_warehouse_inventory():
 	# GROUP ITEMS BY ITEM TYPE
 	# =========================================================
 
+	serials = warehouse_serials(warehouse, rows)
 	groups = {}
 
 	for row in rows:
@@ -239,6 +243,7 @@ def get_my_warehouse_inventory():
 
 		groups[item_type]["items"].append({
 			"item_code": row.item_code,
+			**({"serial_nos": serials[row.item_code]} if row.item_code in serials else {}),
 			"item_name": row.item_name,
 			"brand": row.brand,
 			"qty": row.qty,
@@ -1028,6 +1033,7 @@ def get_transfer(name):
         item_row = {
             "name": r.name,
             "item": r.item,
+            **({"serial_no": r.serial_no} if r.get("serial_no") else {}),
             "item_name": r.item_name,
             "brand": r.brand,
         }
@@ -1261,7 +1267,11 @@ def create_transfer(purpose=None, items=None, target=None):
     errors = []
     item_details = []
 
-    for item_code in items:
+    for entry in expand_serial_rows(items):
+        item_code = entry.get("item") if isinstance(entry, dict) else entry
+        serial = entry.get("serial_no") if isinstance(entry, dict) else None
+        if not isinstance(item_code, str) or not item_code or (serial is not None and not isinstance(serial, str)):
+            return _error(400, "INVALID_FORMAT", "Provide an item code and optional serial_no.")
         qty = frappe.db.get_value(
             "Bin",
             {
@@ -1290,6 +1300,7 @@ def create_transfer(purpose=None, items=None, target=None):
 
             item_details.append({
                 "item": item_code,
+                "serial_no": serial,
                 "item_name": info.item_name if info else item_code,
                 "item_type": info.custom_item_type if info else None,
                 "brand": info.brand if info else None,
@@ -1307,22 +1318,7 @@ def create_transfer(purpose=None, items=None, target=None):
 
     # block if any item already has a pending transfer
     # from the same resolved source warehouse
-    pending_items = frappe.db.sql(
-        """
-        SELECT mti.item
-        FROM `tabMaterial Transfer Item` mti
-        JOIN `tabMaterial Transfer` mt ON mt.name = mti.parent
-        WHERE mt.source = %(source)s
-          AND mt.workflow_state NOT IN ('Approved', 'Rejected', 'Cancelled')
-          AND mt.docstatus < 2
-          AND mti.item IN %(items)s
-        """,
-        {
-            "source": source,
-            "items": [d["item"] for d in item_details],
-        },
-        as_dict=True,
-    )
+    pending_items = pending_transfers(source, items=[d["item"] for d in item_details]).run(as_dict=True)
 
     if pending_items:
         blocked = ", ".join({r.item for r in pending_items})
@@ -1607,6 +1603,10 @@ def get_warehouse_items(search=None):
         LIMIT 100
     """, {"warehouse": warehouse, "txt": txt_filter}, as_dict=True)
 
+    serials = warehouse_serials(warehouse, rows)
+    for row in rows:
+        if row.item_code in serials:
+            row.serial_nos = serials[row.item_code]
     return {"status": "success", "warehouse": warehouse, "items": rows}
 
 
@@ -1839,7 +1839,7 @@ def create_material_return(items):
     errors = []
     item_details = []
 
-    for row in items:
+    for row in expand_serial_rows(items):
         item_code = row.get("item")
         return_type = row.get("return_type")
 
@@ -1961,6 +1961,7 @@ def create_material_return(items):
 
         item_details.append({
             "item": item_code,
+            "serial_no": row.get("serial_no"),
             "item_name": info.item_name if info else item_code,
             "item_type": info.custom_item_type if info else None,
             "brand": info.brand if info else None,
@@ -1980,22 +1981,7 @@ def create_material_return(items):
 
     # block if any item already has a pending transfer
     # from the same technician warehouse
-    pending_items = frappe.db.sql(
-        """
-        SELECT mti.item
-        FROM `tabMaterial Transfer Item` mti
-        JOIN `tabMaterial Transfer` mt ON mt.name = mti.parent
-        WHERE mt.source = %(source)s
-          AND mt.workflow_state NOT IN ('Approved', 'Rejected', 'Cancelled')
-          AND mt.docstatus < 2
-          AND mti.item IN %(items)s
-        """,
-        {
-            "source": source,
-            "items": [d["item"] for d in item_details],
-        },
-        as_dict=True,
-    )
+    pending_items = pending_transfers(source, items=[d["item"] for d in item_details]).run(as_dict=True)
 
     if pending_items:
         blocked = ", ".join({r.item for r in pending_items})
@@ -2032,6 +2018,7 @@ def create_material_return(items):
     for item in item_details:
         doc.append("items", {
             "item": item["item"],
+            "serial_no": item.get("serial_no"),
             "item_name": item["item_name"],
             "item_type": item["item_type"],
             "brand": item["brand"],

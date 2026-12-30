@@ -1,3 +1,4 @@
+from fleet.custom_py.warehouse_company import global_stock_company
 import frappe
 from frappe import _
 from fleet.custom_py.item_warehouse import update_item_warehouse
@@ -50,6 +51,9 @@ def validate_vehicle(doc, method=None):
                         row.custom_device_id = item_data.get("custom_mac_id")
     # --- YAHAN TAK ---
 
+    from fleet.custom_py.accessory_units import validate_vehicle as validate_accessories
+
+    validate_accessories(doc)
     _remove_duplicate_vehicle_items(doc)
     _check_installed_items_exist(doc)
     _check_item_not_installed_elsewhere(doc)
@@ -62,20 +66,26 @@ def validate_vehicle(doc, method=None):
 
 def _sync_vehicle_item_dates(row):
     if row.status == "Installed":
-        if row.has_value_changed("date"):
+        if not row.date and not row.date_of_installation:
+            added_on = frappe.utils.nowdate() if row.is_new() else row.creation or frappe.utils.nowdate()
+            row.date = row.date_of_installation = frappe.utils.getdate(added_on)
+        elif row.date and row.has_value_changed("date"):
             row.date_of_installation = row.date
-        elif row.has_value_changed("date_of_installation"):
+        elif row.date_of_installation and row.has_value_changed("date_of_installation"):
             row.date = row.date_of_installation
         elif row.date and row.date != row.date_of_installation:
             row.date_of_installation = row.date
         elif row.date_of_installation and not row.date:
             row.date = row.date_of_installation
-        elif not row.date and not row.date_of_installation:
-            today = frappe.utils.nowdate()
-            row.date = today
-            row.date_of_installation = today
     elif row.status == "Removed":
-        row.date_of_removal = row.date_of_removal or row.date or frappe.utils.nowdate()
+        if not row.date_of_removal:
+            removal_date = frappe.utils.nowdate()
+            if row.date and row.has_value_changed("date") and (
+                not row.date_of_installation
+                or frappe.utils.getdate(row.date) != frappe.utils.getdate(row.date_of_installation)
+            ):
+                removal_date = row.date
+            row.date_of_removal = removal_date
 
 
 def update_vechile_status(doc):
@@ -104,7 +114,7 @@ def _check_installed_items_exist(doc):
 def _check_item_not_installed_elsewhere(doc):
     """Block save if an Installed item is already Installed in another vehicle."""
     for row in doc.get("custom_vehicle_item") or []:
-        if row.status != "Installed" or not row.item:
+        if row.status != "Installed" or not row.item or row.get("serial_no"):
             continue
 
         other_vehicle = frappe.db.get_value(
@@ -126,7 +136,7 @@ def _remove_duplicate_vehicle_items(doc):
     seen = set()
     unique_rows = []
     for row in rows:
-        key = (row.item, row.status)
+        key = (row.item, row.status, row.get("serial_no"), row.get("installation_job"))
         if row.item and key in seen:
             continue
         if row.item:
@@ -145,7 +155,7 @@ def after_insert_vehicle(doc, _method=None):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     if not customer_warehouse:
@@ -197,7 +207,7 @@ def create_vehicle_classification_history(vehicle, customer, rows, effective_dat
             "vehicle_classification": classification,
             "item": item,
         }
-        if frappe.db.exists("Vehicle Classification History", filters):
+        if frappe.db.exists("Vehicle Classification History", {**filters, "device_item": ["is", "not set"]}):
             continue
 
         frappe.get_doc({
@@ -206,7 +216,7 @@ def create_vehicle_classification_history(vehicle, customer, rows, effective_dat
         }).insert(ignore_permissions=True)
 
         try:
-            from fleet.api.classification_scheduler import sync_single_vehicle_classification_log
+            from fleet.custom_py.classification_scheduler import sync_single_vehicle_classification_log
             sync_single_vehicle_classification_log(vehicle, row_effective_date)
         except Exception:
             frappe.log_error(frappe.get_traceback(), f"Failed to sync classification log for {vehicle}")
@@ -418,7 +428,10 @@ def _get_installed_items_to_transfer(doc, only_newly_installed=False):
 
 
 def _get_store_warehouse():
-    return frappe.db.get_single_value("Stock Settings", "default_warehouse")
+    from fleet.fleet.doctype.material_transfer.material_transfer import _get_material_transfer_warehouse_config
+
+    return _get_material_transfer_warehouse_config()["store_warehouse"]
+
 
 
 def _item_already_in_customer_warehouse(item_code, customer_warehouse):
@@ -485,12 +498,15 @@ def on_update_vehicle(doc, _method=None):
     if not doc.custom_customer:
         return
 
-    from fleet.api.sim_activity import sync_sim_classification_changes
+    from fleet.custom_py.sim_activity import sync_sim_classification_changes
 
     new_rows = _get_classification_history_rows(doc)
     if new_rows:
         create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
     sync_sim_classification_changes(doc)
+    from fleet.custom_py.device_classification_logs import sync_vehicle_device_changes
+
+    sync_vehicle_device_changes(doc)
     sync_gps_installation_status_logs(doc)
 
     if not _is_data_import(doc):
@@ -498,7 +514,7 @@ def on_update_vehicle(doc, _method=None):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     if not customer_warehouse:
@@ -630,7 +646,10 @@ def _get_installed_items_to_transfer(doc, only_newly_installed=False):
 
 
 def _get_store_warehouse():
-    return frappe.db.get_single_value("Stock Settings", "default_warehouse")
+    from fleet.fleet.doctype.material_transfer.material_transfer import _get_material_transfer_warehouse_config
+
+    return _get_material_transfer_warehouse_config()["store_warehouse"]
+
 
 
 def _item_already_in_customer_warehouse(item_code, customer_warehouse):
@@ -757,7 +776,7 @@ def capture_pre_save_warehouses(doc, method=None):
             # If the item is already in the customer's warehouse, it means it was already moved/installed, so skip validation.
             customer_warehouse = None
             if doc.custom_customer:
-                customer_warehouse = frappe.db.get_value("Warehouse", {"custom_customer_name": doc.custom_customer}, "name")
+                customer_warehouse = frappe.db.get_value("Warehouse", {"custom_customer_name": doc.custom_customer, "company": global_stock_company()}, "name")
 
             if current_wh and customer_warehouse and current_wh == customer_warehouse:
                 continue
@@ -854,7 +873,7 @@ def _process_manual_stock_transfers(doc):
 
     customer_warehouse = frappe.db.get_value(
         "Warehouse",
-        {"custom_customer_name": doc.custom_customer, "disabled": 0},
+        {"custom_customer_name": doc.custom_customer, "disabled": 0, "company": global_stock_company()},
         "name",
     )
     if not customer_warehouse:
@@ -979,13 +998,13 @@ def move_to_another_customer(vehicle_name, new_customer):
 	if old_customer:
 		old_customer_warehouse = frappe.db.get_value(
 			"Warehouse",
-			{"custom_customer_name": old_customer, "disabled": 0},
+			{"custom_customer_name": old_customer, "disabled": 0, "company": global_stock_company()},
 			"name"
 		)
 
 	new_customer_warehouse = frappe.db.get_value(
 		"Warehouse",
-		{"custom_customer_name": new_customer, "disabled": 0},
+		{"custom_customer_name": new_customer, "disabled": 0, "company": global_stock_company()},
 		"name"
 	)
 	if not new_customer_warehouse:

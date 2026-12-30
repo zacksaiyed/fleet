@@ -9,6 +9,15 @@ from frappe.model.document import Document
 
 class VehicleActivityDetails(Document):
 	def validate(self):
+		if self.get("gps_item") and self.vehicle and self.last_activity_date:
+			from fleet.custom_py.gps_activity_import import resolve_activity_sim
+
+			from fleet.custom_py.device_classification_logs import is_subscription_device
+
+			if not is_subscription_device(self.gps_item):
+				frappe.throw(_("Device Item must belong to a subscription-enabled Item Group."))
+			self.item_group = frappe.get_cached_value("Item", self.gps_item, "item_group") or frappe.get_cached_value("Item", self.gps_item, "custom_item_type")
+			self.item = resolve_activity_sim(self.vehicle, self.gps_item, self.last_activity_date)
 		if self.item and frappe.db.get_value("Item", self.item, "custom_item_type") != "SIM":
 			frappe.throw(_("Vehicle activity can only be recorded for SIM items."))
 		self.classification = get_activity_classification(self.item)
@@ -25,18 +34,19 @@ class VehicleActivityDetails(Document):
 		validate_sim_activity(self.vehicle, self.item, self.last_activity_date)
 
 	def on_update(self):
-		from fleet.api.classification_scheduler import sync_single_vehicle_classification_log
-		from fleet.api.sim_activity import refresh_activity_log_dates
+		from fleet.custom_py.classification_scheduler import sync_single_vehicle_classification_log
+		from fleet.custom_py.sim_activity import refresh_activity_log_dates
 
 		if self.vehicle and self.last_activity_date:
 			sync_single_vehicle_classification_log(self.vehicle, self.last_activity_date)
 		refresh_activity_log_dates(self.vehicle, self.last_activity_date)
 		before = self.get_doc_before_save()
 		if before and (before.vehicle != self.vehicle or before.last_activity_date != self.last_activity_date):
+			sync_single_vehicle_classification_log(before.vehicle, before.last_activity_date)
 			refresh_activity_log_dates(before.vehicle, before.last_activity_date)
 
 	def after_delete(self):
-		from fleet.api.sim_activity import refresh_activity_log_dates
+		from fleet.custom_py.sim_activity import refresh_activity_log_dates
 
 		refresh_activity_log_dates(self.vehicle, self.last_activity_date)
 
@@ -66,10 +76,12 @@ def get_vehicle_items(
 	]
 	if not item_codes:
 		return []
+	item_type = (["in", frappe.get_all("Item Group", filters={"custom_is_subscription": 1, "is_group": 0}, pluck="name")] if filters.get("item_type") == "Device"
+		else "GPS Device" if filters.get("item_type") == "GPS Device" else "SIM")
 
 	return frappe.get_list(
 		"Item",
-		filters={"name": ["in", item_codes], "custom_item_type": "SIM"},
+		filters={"name": ["in", item_codes], "custom_item_type": item_type},
 		or_filters={"name": ["like", f"%{txt}%"], "item_name": ["like", f"%{txt}%"]},
 		fields=["name", "item_name"],
 		order_by="name",
@@ -109,6 +121,6 @@ def validate_sim_activity(vehicle: str, item: str, activity_date) -> None:
 
 
 def get_activity_classification(item: str) -> str:
-	from fleet.api.sim_activity import get_sim_classifications
+	from fleet.custom_py.sim_activity import get_sim_classifications
 
 	return get_sim_classifications([item]).get(item, "") if item else ""

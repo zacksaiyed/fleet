@@ -8,6 +8,8 @@
  "field_order": [
   "item_type",
   "item",
+  "serial_no",
+  "installation_job",
   "status",
   "date_of_installation",
   "date_of_removal",
@@ -21,6 +23,26 @@
   "custom_device_id"
  ],
  "fields": [
+  {
+   "fieldname": "installation_job",
+   "fieldtype": "Link",
+   "options": "Job",
+   "label": "Installation Job",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "serial_no"
+  },
+  {
+   "fieldname": "serial_no",
+   "fieldtype": "Link",
+   "options": "Serial No",
+   "label": "Accessory Serial No",
+   "in_list_view": 1,
+   "search_index": 1,
+   "depends_on": "eval:in_list(['Panic Button', 'Immobilizer'], doc.item_type)",
+   "read_only": 1,
+   "no_copy": 1
+  },
   {
    "fieldname": "vehicle_image",
    "fieldtype": "Attach",

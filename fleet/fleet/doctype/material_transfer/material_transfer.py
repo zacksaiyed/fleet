@@ -1,3 +1,5 @@
+from fleet.custom_py import accessory_units
+from fleet.custom_py.warehouse_company import global_stock_company
 # # Copyright (c) 2026, XBarq Technologies and contributors
 # # For license information, please see license.txt
 
@@ -15,6 +17,14 @@ ROLE_STORE      = "Support Team"
 # document class
 class MaterialTransfer(Document):
 
+	def before_validate(self):
+		self.company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not self.company:
+			frappe.throw(_("Set Default Company in Global Defaults before creating a Material Transfer."))
+		for warehouse in [self.source, self.target] + [row.warehouse for row in (self.get("items") or []) if row.get("warehouse")]:
+			if warehouse and frappe.db.get_value("Warehouse", warehouse, "company") != self.company:
+				frappe.throw(_("Warehouse {0} must belong to Company {1}.").format(warehouse, self.company))
+
 	def before_insert(self):
 		self.stock_entry = None
 		self.accepted_by = None
@@ -29,6 +39,7 @@ class MaterialTransfer(Document):
 		self.validate_source_target()
 		self.validate_items()
 		self.validate_purpose_warehouses()
+		accessory_units.validate_transfer(self)
 		self.validate_item_not_reserved()
 		self.sync_item_lock_state()
 		self.set_approval_timeline()
@@ -117,9 +128,9 @@ class MaterialTransfer(Document):
 
 		seen = set()
 		for row in self.items:
-			if row.item in seen:
+			if accessory_units.unit_key(row) in seen:
 				frappe.throw(_("Item {0} is duplicated.").format(row.item))
-			seen.add(row.item)
+			seen.add(accessory_units.unit_key(row))
 
 			disabled = frappe.db.get_value("Item", row.item, "disabled")
 			if disabled:
@@ -146,7 +157,7 @@ class MaterialTransfer(Document):
 		if not self.purpose:
 			return
 
-		config = _get_material_transfer_warehouse_config()
+		config = _get_material_transfer_warehouse_config(self.company)
 		store_warehouse = config.get("store_warehouse")
 		damage_warehouse = config.get("damage_warehouse")
 		lost_warehouse = config.get("lost_warehouse")
@@ -281,14 +292,17 @@ class MaterialTransfer(Document):
 		If an item is removed from an Initiated/Approval Pending document,
 		unlock that removed item as well.
 		"""
-		current_items = {row.item for row in (self.items or []) if row.item}
+		current_items = {row.item for row in (self.items or []) if row.item and not row.get("serial_no")}
 		previous_items = set()
 
 		if self.name and frappe.db.exists("Material Transfer", self.name):
+			filters = {"parent": self.name}
+			if frappe.db.has_column("Material Transfer Item", "serial_no"):
+				filters["serial_no"] = ["is", "not set"]
 			previous_items = set(
 				frappe.get_all(
 					"Material Transfer Item",
-					filters={"parent": self.name},
+					filters=filters,
 					pluck="item",
 				)
 			)
@@ -312,7 +326,9 @@ class MaterialTransfer(Document):
 		if not self.items:
 			return
 
-		item_codes = [row.item for row in self.items]
+		item_codes = [row.item for row in self.items if not row.get("serial_no")]
+		if not item_codes:
+			return
 
 		conflicts = frappe.db.sql("""
 			SELECT
@@ -363,7 +379,7 @@ class MaterialTransfer(Document):
 	def on_cancel(self):
 		# Always release item reservation when the Material Transfer is cancelled.
 		_set_items_locked(
-			{row.item for row in (self.items or []) if row.item},
+			{row.item for row in (self.items or []) if row.item and not row.get("serial_no")},
 			0,
 		)
 
@@ -393,7 +409,7 @@ def get_user_warehouse(user=None):
 	if not employee:
 		return None
 
-	warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee}, "name")
+	warehouse = frappe.db.get_value("Warehouse", {"custom_employee": employee, "company": global_stock_company()}, "name")
 	return warehouse or None
 
 
@@ -637,7 +653,7 @@ def get_items_in_warehouse(
 	warehouse = filters.get("warehouse") if filters else None
 	purpose = filters.get("purpose") if filters else None
 
-	conditions = """
+	conditions = f"""
 		i.disabled = 0
 		and i.is_stock_item = 1
 		and (
@@ -649,6 +665,7 @@ def get_items_in_warehouse(
 			from `tabMaterial Transfer Item` mti
 			join `tabMaterial Transfer` mt on mt.name = mti.parent
 			where mt.docstatus = 0
+			  {accessory_units.whole_item_filter("Material Transfer Item")}
 			  and mt.workflow_state in ('Initiated', 'Approval Pending')
 		)
 	"""
@@ -718,6 +735,7 @@ def is_item_pending_approval(item_code, current_doc=None):
 		WHERE mt.docstatus = 0
 		  AND mt.workflow_state IN ('Initiated', 'Approval Pending')
 		  AND mti.item = %s
+		  {accessory_units.whole_item_filter("Material Transfer Item")}
 		  {exclude_self}
 		LIMIT 1
 	""", args)
@@ -1016,6 +1034,7 @@ def _create_stock_entry(doc_name):
 			"items",
 			{
 				"item_code": mt_item.item,
+				**accessory_units.stock_fields(mt_item),
 				"item_name": mt_item.item_name,
 				"qty": 1,
 				"uom": stock_uom,
@@ -1031,6 +1050,7 @@ def _create_stock_entry(doc_name):
 	)
 
 	se.submit()
+	accessory_units.verify_destination(doc.items, None if is_material_return else doc.target, company)
 
 	frappe.db.set_value(
 		"Material Transfer",
@@ -1135,14 +1155,9 @@ def _set_items_locked(item_codes, locked):
 
 
 def _get_material_transfer_warehouse_config(company=None):
+	company = frappe.db.get_single_value("Global Defaults", "default_company")
 	if not company:
-		company = frappe.db.get_single_value("Global Defaults", "default_company")
-	if not company:
-		company = frappe.defaults.get_user_default("Company")
-	if not company:
-		companies = frappe.get_all("Company", pluck="name", limit_page_length=2)
-		if len(companies) == 1:
-			company = companies[0]
+		frappe.throw(_("Set Default Company in Global Defaults before creating a Material Transfer."))
 
 	store_warehouse = None
 	damage_warehouse = None
@@ -1168,15 +1183,15 @@ def _get_material_transfer_warehouse_config(company=None):
 		if store_warehouse:
 			store_warehouse = frappe.db.exists("Warehouse", {**active_warehouse, "name": store_warehouse})
 		if not store_warehouse:
-			store_warehouse = frappe.db.get_value(
-				"Warehouse", {**active_warehouse, "warehouse_name": ["in", ["Stores", "Store"]]}, "name"
-			)
-		if not store_warehouse:
 			abbr = frappe.db.get_value("Company", company, "abbr")
 			if abbr:
 				store_warehouse = frappe.db.get_value(
 					"Warehouse", {**active_warehouse, "name": ["in", [f"Stores - {abbr}", f"Store - {abbr}"]]}, "name"
 				)
+		if not store_warehouse:
+			store_warehouse = frappe.db.get_value(
+				"Warehouse", {**active_warehouse, "warehouse_name": ["in", ["Stores", "Store"]]}, "name"
+			)
 		if not store_warehouse:
 			store_warehouse = frappe.db.get_value(
 				"Warehouse", {**active_warehouse, "warehouse_type": ["in", ["Stores", "Store"]]}, "name"
@@ -1192,14 +1207,16 @@ def _get_material_transfer_warehouse_config(company=None):
 	}
 
 
-@frappe.whitelist()
-def get_material_transfer_warehouse_config():
-	return _get_material_transfer_warehouse_config()
+@frappe.whitelist(methods=["GET"])
+def get_material_transfer_warehouse_config(company: str | None = None):
+	if company:
+		frappe.get_doc("Company", company).check_permission("read")
+	return _get_material_transfer_warehouse_config(company)
 
 
 @frappe.whitelist()
-def get_return_warehouse(return_type):
-	config = _get_material_transfer_warehouse_config()
+def get_return_warehouse(return_type, company: str | None = None):
+	config = get_material_transfer_warehouse_config(company)
 	company = config.get("company")
 
 	if not company:

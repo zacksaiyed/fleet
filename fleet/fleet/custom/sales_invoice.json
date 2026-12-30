@@ -2987,6 +2987,18 @@
             "translatable": 0,
             "unique": 0,
             "width": null
+        },
+        {
+            "fieldname": "custom_advance_months",
+            "fieldtype": "Int",
+            "label": "Advance Months",
+            "read_only": 1,
+            "insert_after": "custom_billing_end_date",
+            "dt": "Sales Invoice",
+            "name": "Sales Invoice-custom_advance_months",
+            "module": "Fleet",
+            "no_copy": 0,
+            "depends_on": "custom_is_advance_payment"
         }
     ],
     "custom_perms": [],
