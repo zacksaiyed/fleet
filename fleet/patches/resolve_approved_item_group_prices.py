@@ -29,13 +29,13 @@ def _apply_override(override):
     brands = set(frappe.get_all("Brand", filters={"custom_item_type": group}, pluck="name"))
     current = [row for row in frappe.get_all("Customer Component Price", filters={"parent": customer},
                fields=["name", "brand", "item_group", "customer_price", "price_currency", "effective_from", "effective_to"])
-               if row.item_group == group or row.brand in brands]
+               if row.item_group == group or (not row.item_group and row.brand in brands)]
     if not current:
         frappe.throw(_("No legacy component prices match the approved Item Group override."))
     start = min((getdate(row.effective_from) for row in current if row.effective_from), default=getdate())
     history = [row for row in frappe.get_all("Customer Component Price History", filters={"customer": customer},
                fields=["name", "brand", "item_group", "rate", "price_currency", "effective_from", "effective_to"])
-               if (row.item_group == group or row.brand in brands)
+               if (row.item_group == group or (not row.item_group and row.brand in brands))
                and (not row.effective_to or getdate(row.effective_to) >= start)]
     from fleet.fleet.doctype.billing_audit_log.billing_audit_log import log_billing_event
 
