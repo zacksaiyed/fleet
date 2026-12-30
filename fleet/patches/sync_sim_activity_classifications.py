@@ -1,6 +1,6 @@
 import frappe
 
-from fleet.api.sim_activity import get_sim_classifications, refresh_activity_log_dates
+from fleet.custom_py.sim_activity import get_sim_classifications, refresh_activity_log_dates
 
 
 def execute():

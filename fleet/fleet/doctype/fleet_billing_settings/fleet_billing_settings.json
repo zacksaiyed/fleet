@@ -19,7 +19,11 @@
   "local0",
   "local1",
   "item_type_billing_section",
-  "item_type_billing_rules"
+  "item_type_billing_rules",
+  "subscription_rates_section",
+  "subscription_rates",
+  "local_currency",
+  "usd_currency"
  ],
  "fields": [
   {
@@ -63,31 +67,37 @@
   },
   {
    "fieldname": "section_break_ceuy",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "hidden": 1
   },
   {
    "fieldname": "usd0",
    "fieldtype": "Currency",
-   "label": "USD0"
+   "label": "USD0",
+   "hidden": 1
   },
   {
    "fieldname": "usd1",
    "fieldtype": "Currency",
-   "label": "USD1"
+   "label": "USD1",
+   "hidden": 1
   },
   {
    "fieldname": "column_break_hbew",
-   "fieldtype": "Column Break"
+   "fieldtype": "Column Break",
+   "hidden": 1
   },
   {
    "fieldname": "local0",
    "fieldtype": "Currency",
-   "label": "LOCAL0"
+   "label": "LOCAL0",
+   "hidden": 1
   },
   {
    "fieldname": "local1",
    "fieldtype": "Currency",
-   "label": "LOCAL1"
+   "label": "LOCAL1",
+   "hidden": 1
   },
   {
    "fieldname": "item_type_billing_section",
@@ -99,7 +109,37 @@
    "fieldtype": "Table",
    "options": "Item Type Billing Rule",
    "label": "Item Type Billing Rules",
-   "description": "Enable installation and subscription charges for each item type. Unlisted types are not charged. Subscription eligibility uses SIM activity and customer cutoff settings."
+   "description": "Installation and subscription flags are fetched from the selected Item Group."
+  },
+  {
+   "fieldname": "subscription_rates_section",
+   "fieldtype": "Section Break",
+   "label": "Subscription Rates"
+  },
+  {
+   "fieldname": "subscription_rates",
+   "fieldtype": "Table",
+   "label": "Subscription Rates by Item Group",
+   "options": "Customer Subscription Rate",
+   "description": "Default subscription rates by Item Group. LOCAL rates are in ZMW; USD rates are in USD."
+  },
+  {
+   "fieldname": "local_currency",
+   "fieldtype": "Link",
+   "label": "Local Currency",
+   "options": "Currency",
+   "default": "ZMW",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "usd_currency",
+   "fieldtype": "Link",
+   "label": "USD Currency",
+   "options": "Currency",
+   "default": "USD",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

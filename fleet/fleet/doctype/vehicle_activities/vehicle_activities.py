@@ -269,11 +269,12 @@ class VehicleActivities(Document):
 						item=item,
 					)
 
-		gps_item = item if frappe.db.get_value("Item", item, "custom_item_type") == "GPS Device" else None
+		from fleet.custom_py.device_classification_logs import is_subscription_device
+		gps_item = item if is_subscription_device(item) else None
 		from fleet.fleet.doctype.vehicle_activity_details.vehicle_activity_details import validate_sim_activity
 
 		try:
-			from fleet.api.gps_activity_import import resolve_activity_sim
+			from fleet.custom_py.gps_activity_import import resolve_activity_sim
 
 			item = resolve_activity_sim(vehicle, item, activity_date)
 			validate_sim_activity(vehicle, item, activity_date)
@@ -364,7 +365,7 @@ class VehicleActivities(Document):
 		existing_map = {get_key(d): (d.name, d.get("last_activity_date")) for d in existing_docs}
 		keep_doc_names = set()
 		activities = getattr(self.flags, "parsed_activities", [])
-		from fleet.api.gps_activity_import import find_saved_activity
+		from fleet.custom_py.gps_activity_import import find_saved_activity
 
 		for vehicle in sorted({row["vehicle"] for row in activities if row.get("vehicle")}):
 			frappe.db.get_value("Vehicle", vehicle, "name", for_update=True)
@@ -439,7 +440,8 @@ class VehicleActivities(Document):
 	def _get_vehicle(self, value):
 		normalized = (value or "").replace(" ", "").upper()
 		return (
-			frappe.db.exists("Vehicle", normalized)
+			frappe.db.exists("Vehicle", value)
+			or frappe.db.exists("Vehicle", normalized)
 			or frappe.db.get_value("Vehicle", {"license_plate": normalized}, "name")
 			or frappe.db.get_value("Vehicle", {"license_plate": value}, "name")
 		)
@@ -563,7 +565,7 @@ def download_errors(name):
 
 @frappe.whitelist(methods=["GET"])
 def download_sim_activity_sheet(customer: str) -> None:
-	from fleet.api.vehicle_billing_report import download_report
+	from fleet.custom_py.vehicle_billing_report import download_report
 
 	frappe.has_permission("Vehicle Activity Details", "export", throw=True)
 	download_report(customer=customer)

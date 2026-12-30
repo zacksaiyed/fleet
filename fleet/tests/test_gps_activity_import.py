@@ -1,12 +1,13 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.gps_activity_import import get_imported_gps_activities, resolve_activity_sim
+from fleet.custom_py.gps_activity_import import get_imported_gps_activities, resolve_activity_sim
 
 
 class TestGpsActivityImport(IntegrationTestCase):
     def setUp(self):
         super().setUp()
+        frappe.db.set_value("Item Group", "GPS Device", "custom_is_subscription", 1)
         key = "GPS-IMPORT-" + frappe.generate_hash(length=8).upper()
         self.customer = key + "-CUSTOMER"
         self.vehicle = key + "-VEHICLE"
@@ -42,6 +43,9 @@ class TestGpsActivityImport(IntegrationTestCase):
         importer.db_insert()
         activity = {"customer": self.customer, "vehicle": self.vehicle, "item": self.sim,
                     "gps_item": self.gps, "last_activity_date": "2026-08-15"}
+        from fleet.custom_py.device_classification_logs import sync_device_logs
+
+        sync_device_logs(self.vehicle, "2026-08-01")
         history_count = frappe.db.count("Vehicle Classification History", {"vehicle": self.vehicle})
         for day in ("2026-08-15", "2026-08-21"):
             activity["last_activity_date"] = day
@@ -91,7 +95,7 @@ class TestGpsActivityImport(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Vehicle Classification Log", log.name, "modified"), log.modified)
 
     def test_gps_upload_recognizes_existing_legacy_sim_activity(self):
-        from fleet.api.gps_activity_import import find_saved_activity
+        from fleet.custom_py.gps_activity_import import find_saved_activity
 
         detail = frappe.get_doc({"doctype": "Vehicle Activity Details", "vehicle": self.vehicle,
             "customer": self.customer, "item": self.sim, "last_activity_date": "2026-08-15"})
@@ -105,7 +109,7 @@ class TestGpsActivityImport(IntegrationTestCase):
     def test_multiple_sim_signals_are_an_error(self):
         other = self.sim + "-OTHER"
         frappe.get_doc({"doctype": "Item", "name": other, "item_code": other,
-                        "item_name": other, "custom_item_type": "SIM"}).db_insert()
+                        "item_name": other, "custom_item_type": "SIM", "custom_sim_type": "Local"}).db_insert()
         frappe.get_doc({"doctype": "Vehicle Item", "parent": self.vehicle,
             "parenttype": "Vehicle", "parentfield": "custom_vehicle_item", "item": other,
             "status": "Installed", "date_of_installation": "2026-08-01"}).db_insert()

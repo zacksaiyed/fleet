@@ -3,7 +3,7 @@ import json
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.invoice_installation_details import ensure_installation_details
+from fleet.custom_py.invoice_installation_details import ensure_installation_details
 
 
 class TestInvoiceInstallationDetails(IntegrationTestCase):

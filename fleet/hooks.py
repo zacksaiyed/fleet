@@ -68,7 +68,10 @@ doctype_js = {
   "Customer"    : "public/js/customer.js",
   "Sales Invoice": "public/js/sales_invoice.js",
   "Sales Order": "public/js/sales_order.js",
-  "Payment Entry": "public/js/payment_entry.js"
+  "Payment Entry": "public/js/payment_entry.js",
+  "Fleet Billing Settings": "public/js/fleet_billing_settings.js",
+  "Vehicle Activities": "public/js/vehicle_activities.js",
+  "Vehicle Activity Details": "public/js/vehicle_activity_details.js"
 }
 
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
@@ -246,6 +249,7 @@ doc_events = {
     "Customer": {
         "autoname": "fleet.custom_py.customer_custom.autoname_customer",
         "validate": [
+            "fleet.custom_py.subscription_rates.validate_customer_rates",
             "fleet.override.customer_warehouse.validate",
             "fleet.custom_py.customer_custom.validate_customer",
             "fleet.custom_py.billing_subscription_rate.validate_customer"
@@ -254,6 +258,7 @@ doc_events = {
             "fleet.override.customer_warehouse.set_customer_warehouse",
         ],
         "on_update": [
+            "fleet.custom_py.subscription_rates.log_customer_rates",
             "fleet.override.customer_warehouse.set_customer_warehouse",
             "fleet.custom_py.customer_custom.on_update",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_customer_update",
@@ -270,58 +275,62 @@ doc_events = {
     "Item": {
         "before_insert": "fleet.override.item.generate_item_details",
         "before_validate": "fleet.override.item.set_item_group_from_type",
-        "on_update": "fleet.override.item.on_item_update"
+        "on_update": [
+            "fleet.override.item.on_item_update",
+            "fleet.custom_py.device_classification_logs.on_sim_update",
+        ]
     },
     "Payment Ledger Entry": {
-        "on_update": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_update": "fleet.custom_py.billing.refresh_paid_billing_flags"
     },
     "Payment Entry": {
         "on_submit": [
-            "fleet.api.billing.refresh_paid_billing_flags",
+            "fleet.custom_py.billing.refresh_paid_billing_flags",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_payment_entry_submit"
         ],
-        "on_cancel": "fleet.api.billing.refresh_paid_billing_flags",
-        "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_cancel": "fleet.custom_py.billing.refresh_paid_billing_flags",
+        "on_update_after_submit": "fleet.custom_py.billing.refresh_paid_billing_flags"
     },
     "Journal Entry": {
-        "on_submit": "fleet.api.billing.refresh_paid_billing_flags",
-        "on_cancel": "fleet.api.billing.refresh_paid_billing_flags"
+        "on_submit": "fleet.custom_py.billing.refresh_paid_billing_flags",
+        "on_cancel": "fleet.custom_py.billing.refresh_paid_billing_flags"
     },
     "Sales Order": {
         "validate": [
-            "fleet.api.sales_order.validate_vehicle_customer",
-            "fleet.api.sales_order.validate_installation_charges",
-            "fleet.api.sales_order_advance.validate_order",
+            "fleet.custom_py.sales_order.validate_vehicle_customer",
+            "fleet.custom_py.sales_order.validate_installation_charges",
+            "fleet.custom_py.sales_order_advance.validate_order",
         ]
     },
     "Sales Invoice": {
-        "onload": "fleet.api.invoice_installation_details.ensure_installation_details",
+        "onload": "fleet.custom_py.invoice_installation_details.ensure_installation_details",
         "before_validate": [
-            "fleet.api.sales_order_payments.apply_customer_subscription_rates",
-            "fleet.api.sales_order_payments.enable_order_advance_allocation",
-            "fleet.api.invoice_installation_details.ensure_installation_details",
+            "fleet.custom_py.sales_order_payments.apply_customer_subscription_rates",
+            "fleet.custom_py.cross_currency_advances.prepare_cross_currency_advances",
+            "fleet.custom_py.sales_order_payments.enable_order_advance_allocation",
+            "fleet.custom_py.invoice_installation_details.ensure_installation_details",
         ],
         "autoname": "fleet.custom_py.invoice_naming.autoname_sales_invoice",
         "after_insert": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_after_insert",
         "on_update": "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_update",
-        "on_update_after_submit": "fleet.api.billing.refresh_paid_billing_flags",
+        "on_update_after_submit": "fleet.custom_py.billing.refresh_paid_billing_flags",
         "validate": [
-            "fleet.api.sales_order_advance.prepare_invoice",
-            "fleet.api.billing.clear_installation_rate_codes",
-            "fleet.api.billing.process_sales_invoice_vehicle_logic",
-            "fleet.api.advance_outstanding.update_summary"
+            "fleet.custom_py.sales_order_advance.prepare_invoice",
+            "fleet.custom_py.billing.clear_installation_rate_codes",
+            "fleet.custom_py.billing.process_sales_invoice_vehicle_logic",
+            "fleet.custom_py.advance_outstanding.update_summary"
         ],
-        "before_save": "fleet.api.billing.set_pending_customer_approval_date",
+        "before_save": "fleet.custom_py.billing.set_pending_customer_approval_date",
         "before_submit": [
             "fleet.custom_py.zra_sales_guard.prepare_sales_submit",
-            "fleet.api.billing.before_sales_invoice_submit",
-            "fleet.api.sales_order_advance.check_invoice_overlap"
+            "fleet.custom_py.billing.before_sales_invoice_submit",
+            "fleet.custom_py.sales_order_advance.check_invoice_overlap"
         ],
         "on_submit": [
-            "fleet.api.billing.on_sales_invoice_submit",
+            "fleet.custom_py.billing.on_sales_invoice_submit",
             "fleet.fleet.doctype.billing_audit_log.billing_audit_log.on_sales_invoice_submit"
         ],
-        "on_cancel": "fleet.api.billing.on_sales_invoice_cancel"
+        "on_cancel": "fleet.custom_py.billing.on_sales_invoice_cancel"
     }
 }
 
@@ -357,7 +366,7 @@ scheduler_events = {
         ],
 
         "0 1 1 * *": [
-            "fleet.api.classification_scheduler.generate_vehicle_classification_logs"
+            "fleet.custom_py.classification_scheduler.generate_vehicle_classification_logs"
         ]
     },
     "daily": [

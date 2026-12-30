@@ -5,7 +5,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 from openpyxl import load_workbook
 
-from fleet.api.vehicle_billing_report import download_report, get_report
+from fleet.custom_py.vehicle_billing_report import download_report, get_report
 
 
 class TestVehicleBillingReport(IntegrationTestCase):
@@ -15,6 +15,7 @@ class TestVehicleBillingReport(IntegrationTestCase):
         frappe.set_user("Administrator")
         self.addCleanup(frappe.set_user, previous_user)
         self.addCleanup(frappe.db.rollback)
+        frappe.db.set_value("Item Group", "GPS Device", "custom_is_subscription", 1)
         self.key = "BULK-" + frappe.generate_hash(length=10)
         self.customer = self.key + "-CUSTOMER"
         frappe.get_doc({"doctype": "Customer", "name": self.customer, "customer_name": "Bulk Customer"}).db_insert()
@@ -63,7 +64,7 @@ class TestVehicleBillingReport(IntegrationTestCase):
         book = load_workbook(BytesIO(frappe.response.filecontent))
         self.assertEqual(book.sheetnames, ["Vehicles and GPS", "Monthly Subscription", "Errors"])
         headers = next(book["Vehicles and GPS"].values)
-        self.assertEqual(headers[3], "GPS Item")
+        self.assertEqual(headers[3], "Item Code")
         self.assertNotIn("Local Last Activity Date", headers)
         self.assertNotIn("CB Last Activity Date", headers)
         rows = list(book["Monthly Subscription"].values)
@@ -85,15 +86,17 @@ class TestVehicleBillingReport(IntegrationTestCase):
         book = load_workbook(BytesIO(frappe.response.filecontent))
         self.assertEqual(book.sheetnames, ["Vehicles and GPS", "Monthly Subscription", "Errors"])
         headers = next(book["Vehicles and GPS"].values)
-        self.assertEqual(headers[3], "GPS Item")
+        self.assertEqual(headers[3], "Item Code")
         self.assertNotIn("Local Last Activity Date", headers)
         self.assertNotIn("CB Last Activity Date", headers)
         rows = [row for row in book["Vehicles and GPS"].values if row[0] == self.customer]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][3], self.key + "-GPS")
-        self.assertEqual(rows[0][4], "Local")
-        self.assertEqual(getdate(rows[0][5]), getdate("2026-01-02"))
-        self.assertIsNone(rows[0][6])
+        self.assertEqual(headers[4], "Item Type")
+        self.assertEqual(rows[0][4], "GPS Device")
+        self.assertEqual(rows[0][5], "Local")
+        self.assertEqual(getdate(rows[0][6]), getdate("2026-01-02"))
+        self.assertIsNone(rows[0][7])
         self.assertGreaterEqual(book["Vehicles and GPS"].column_dimensions["F"].width, 20)
 
     def test_all_dates_include_historical_and_current_invoices(self):
@@ -121,8 +124,9 @@ class TestVehicleBillingReport(IntegrationTestCase):
             self.assertEqual(str(row[8]), "2026-01-20")
             self.assertEqual(str(row[9]), "2026-02-05")
         vehicle = next(row for row in report["vehicles"] if row[0] == self.customer)
-        self.assertEqual(len(vehicle), 7)
-        self.assertEqual(report["vehicle_headers"][3], "GPS Item")
+        self.assertEqual(len(vehicle), 8)
+        self.assertEqual(report["vehicle_headers"][7], "Item Type")
+        self.assertEqual(report["vehicle_headers"][3], "Item Code")
         self.assertNotIn("Local Last Activity Date", report["vehicle_headers"])
         self.assertNotIn("CB Last Activity Date", report["vehicle_headers"])
 
@@ -138,7 +142,7 @@ class TestVehicleBillingReport(IntegrationTestCase):
             if sheet.title != "Errors":
                 self.assertGreater(len(rows), 1)
             self.assertTrue(all(row[0] == self.customer for row in rows[1:]))
-        self.assertEqual(list(book["Vehicles and GPS"].values)[0][3], "GPS Item")
+        self.assertEqual(list(book["Vehicles and GPS"].values)[0][3], "Item Code")
         self.assertIn("Classification", list(book["Vehicles and GPS"].values)[0])
 
 
@@ -153,9 +157,9 @@ class TestVehicleBillingReport(IntegrationTestCase):
         self.assertEqual(len(vehicles), 1)
         self.assertEqual(vehicles[0][2], self.vehicle)
         self.assertEqual(vehicles[0][3], self.key + "-GPS")
-        self.assertIsNone(vehicles[0][6])
+        self.assertIsNone(vehicles[0][7])
         errors = {row[2]: row for row in list(book["Errors"].values)[1:]}
         self.assertEqual(set(errors), {empty_vehicle})
         self.assertIn("Installed GPS item", errors[empty_vehicle][-1])
         self.assertIn("GPS installation date", errors[empty_vehicle][-1])
-        self.assertTrue(all(row[6] is None for row in errors.values()))
+        self.assertTrue(all(row[7] is None for row in errors.values()))

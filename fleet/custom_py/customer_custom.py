@@ -160,7 +160,7 @@ def track_invoice_frequency_change(doc):
                     cycle_start_date = add_days(getdate(last_billed), 1)
                 else:
                     # Agar installation ke baad pehla bill hai toh default start date laayein
-                    from fleet.api.billing import get_default_billing_start_date
+                    from fleet.custom_py.billing import get_default_billing_start_date
                     default_start = get_default_billing_start_date(doc.name)
 
                     if default_start:
@@ -171,7 +171,7 @@ def track_invoice_frequency_change(doc):
                 # Agar pending din hain toh bill generate karo
                 if cycle_start_date <= cycle_end_date:
                     try:
-                        from fleet.api.billing import generate_customer_invoice
+                        from fleet.custom_py.billing import generate_customer_invoice
 
                         generate_customer_invoice(
                             customer_id=doc.name,

@@ -101,3 +101,21 @@ fleet.patches.add_sales_order_advance_billing
 fleet.patches.backfill_vehicle_component_prices
 
 fleet.patches.backfill_missing_installation_dates
+
+fleet.patches.add_customer_subscription_rates
+
+fleet.patches.add_item_group_default_subscription_rates
+
+fleet.patches.split_system_subscription_rates
+
+fleet.patches.add_cross_currency_order_advances
+
+fleet.patches.remove_item_custom_model
+
+fleet.patches.remove_item_lumpsum_checkbox
+
+fleet.patches.add_device_classification_logs
+
+fleet.patches.remove_combined_classification_logs
+
+fleet.patches.sync_effective_device_history

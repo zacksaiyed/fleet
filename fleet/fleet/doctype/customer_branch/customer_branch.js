@@ -3,7 +3,7 @@ frappe.ui.form.on("Customer Branch", {
         if (frm.doc.tpin && !frm.tpin_validated) {
             frappe.validated = false;
             frappe.call({
-                method: "fleet.api.billing.check_tpin_existence",
+                method: "fleet.custom_py.billing.check_tpin_existence",
                 args: {
                     tpin: frm.doc.tpin,
                     docname: frm.doc.name,

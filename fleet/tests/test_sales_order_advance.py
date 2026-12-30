@@ -3,9 +3,9 @@ import json
 import frappe
 from frappe.utils import getdate
 
-from fleet.api.advance_invoice import _validate_dates
-from fleet.api.advance_period import advance_end_date
-from fleet.api.sales_order_advance import (
+from fleet.custom_py.advance_invoice import _validate_dates
+from fleet.custom_py.advance_period import advance_end_date
+from fleet.custom_py.sales_order_advance import (
     check_invoice_overlap, get_advance_items, get_advance_start_date, get_customer_advance_defaults,
     prepare_invoice, validate_order,
 )
@@ -222,7 +222,7 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
                 self.assertEqual(getdate(subscriptions[-1].custom_service_to), getdate(end))
 
     def test_explicit_month_dates_keep_second_january_in_next_year(self):
-        from fleet.api.billing import _get_subscription_intervals
+        from fleet.custom_py.billing import _get_subscription_intervals
 
         name = self.key + "-YEAR"
         frappe.get_doc({"doctype": "Sales Invoice", "name": name, "customer": self.customer,
@@ -250,7 +250,7 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
             validate_order(order)
 
     def test_subscription_vehicle_must_belong_to_order_customer(self):
-        from fleet.api.sales_order import validate_vehicle_customer
+        from fleet.custom_py.sales_order import validate_vehicle_customer
 
         order = frappe.get_doc({"doctype": "Sales Order", "customer": "OTHER-CUSTOMER",
                                "items": [{"custom_vehicle": self.vehicle, "custom_is_subscription": 1}]})
@@ -258,7 +258,7 @@ class TestSalesOrderAdvance(installation_tests.TestSalesOrderInstallation):
             validate_vehicle_customer(order)
 
     def test_submit_billed_date_stops_on_partial_period_end(self):
-        from fleet.api.billing import update_vehicle_billed_status_on_submit
+        from fleet.custom_py.billing import update_vehicle_billed_status_on_submit
 
         invoice = frappe.get_doc({"doctype": "Sales Invoice", "customer": self.customer,
                                   "custom_billing_end_date": "2026-02-14",

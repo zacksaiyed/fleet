@@ -2,7 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
-from fleet.api.billing import get_default_billing_start_date
+from fleet.custom_py.billing import get_default_billing_start_date
 
 
 class TestNewVehicleBillingStart(IntegrationTestCase):
@@ -42,3 +42,22 @@ class TestNewVehicleBillingStart(IntegrationTestCase):
         vehicle = self.vehicle("2026-02-10")
         vehicle.db_set("custom_customer", child.name)
         self.assertEqual(getdate(get_default_billing_start_date(self.customer.name)), getdate("2026-02-10"))
+
+    def test_draft_period_moves_default_to_next_six_month_cycle(self):
+        self.vehicle("2026-11-04")
+        frappe.db.set_value("Customer", self.customer.name, "custom_invoice_frequency_months", 6)
+        invoice = frappe.get_doc({
+            "doctype": "Sales Invoice", "name": self.customer.name + "-DRAFT",
+            "customer": self.customer.name, "docstatus": 0, "is_return": 0,
+            "custom_partial_invoice": 0, "custom_is_advance_payment": 0,
+            "custom_billing_start_date": "2026-11-01",
+            "custom_billing_end_date": "2026-12-31",
+        })
+        invoice.db_insert()
+        self.assertEqual(getdate(get_default_billing_start_date(self.customer.name)), getdate("2027-01-01"))
+        from fleet.custom_py.billing import _calendar_cycle_end
+        self.assertEqual(_calendar_cycle_end("2027-01-01", 6), getdate("2027-06-30"))
+        frappe.db.set_value("Sales Invoice", invoice.name, "custom_billing_end_date", "2027-06-30")
+        self.assertEqual(getdate(get_default_billing_start_date(self.customer.name)), getdate("2027-07-01"))
+        frappe.db.set_value("Sales Invoice", invoice.name, "docstatus", 2)
+        self.assertEqual(getdate(get_default_billing_start_date(self.customer.name)), getdate("2026-04-01"))

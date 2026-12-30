@@ -3,10 +3,10 @@ from datetime import date
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from fleet.api.billing import _collect_month_candidate_items, get_vehicle_classification, get_subscription_rate
-from fleet.api.classification_scheduler import compute_vehicle_monthly_classification
-from fleet.api.sim_activity import get_sim_activity_dates
-from fleet.api.billing import _subscription_activity_decision
+from fleet.custom_py.billing import _collect_month_candidate_items, get_vehicle_classification, get_subscription_rate
+from fleet.custom_py.classification_scheduler import compute_vehicle_monthly_classification
+from fleet.custom_py.sim_activity import get_sim_activity_dates
+from fleet.custom_py.billing import _subscription_activity_decision
 from fleet.fleet.doctype.vehicle_activity_details.vehicle_activity_details import (
     get_vehicle_items,
     validate_sim_activity,
@@ -225,7 +225,7 @@ class TestSimVehicleActivity(FrappeTestCase):
                                "vehicle": self.vehicle, "item": item, "last_activity_date": "2026-01-15"})
 
     def test_checkup_sim_replacement_refreshes_log_and_removal_last_date(self):
-        from fleet.api.sim_activity import get_sim_day_counts, sync_sim_classification_changes
+        from fleet.custom_py.sim_activity import get_sim_day_counts, sync_sim_classification_changes
 
         frappe.db.set_value("Vehicle Item", {"parent": self.vehicle, "item": self.sim},
                             {"date_of_installation": "2026-06-01", "date": "2026-06-01"})

@@ -47,7 +47,7 @@ async function populate_advance_defaults(frm) {
 		const customer = frm.doc.customer;
 		const run = frm.__advance_defaults_run;
 		const response = await frappe.call({
-			method: "fleet.api.sales_order_advance.get_advance_start_date", type: "POST",
+			method: "fleet.custom_py.sales_order_advance.get_advance_start_date", type: "POST",
 			args: { customer, vehicles: JSON.stringify(vehicles) },
 		});
 		if (run !== frm.__advance_defaults_run || customer !== frm.doc.customer || !frm.doc.custom_is_advance_payment) return;
@@ -77,7 +77,7 @@ async function refresh_advance_charges(frm) {
 	frm.__fleet_refreshing_subscription = true;
 	try {
 		const response = await frappe.call({
-			method: "fleet.api.sales_order_advance.get_advance_items", type: "POST", args,
+			method: "fleet.custom_py.sales_order_advance.get_advance_items", type: "POST", args,
 			freeze: true, freeze_message: __("Getting subscription charges..."),
 		});
 		if (frm.doc.docstatus !== 0 || frm.doc.company !== args.company || frm.doc.currency !== args.currency ||
@@ -160,7 +160,7 @@ function select_installation_vehicles(frm) {
 					} finally { frm.__fleet_selecting_vehicles = false; }
 				}
 				const response = await frappe.call({
-					method: advance ? "fleet.api.sales_order_advance.get_advance_items" : "fleet.api.sales_order.get_vehicle_installation_items",
+					method: advance ? "fleet.custom_py.sales_order_advance.get_advance_items" : "fleet.custom_py.sales_order.get_vehicle_installation_items",
 					args: {
 						...context, vehicles: JSON.stringify(vehicles),
 						sales_order: frm.is_new() ? null : frm.doc.name,
@@ -190,40 +190,24 @@ function select_installation_vehicles(frm) {
 }
 
 async function select_advance_period(frm, vehicles, customer) {
-	const response = await frappe.call({
-		method: "fleet.api.sales_order_advance.get_advance_start_date",
-		type: "POST",
-		args: { customer, vehicles: JSON.stringify(vehicles) },
-	});
-	return new Promise(resolve => {
-		const dialog = new frappe.ui.Dialog({
-			title: __("Advance Subscription"),
-			fields: [
-				{
-					fieldname: "from_date", label: __("Subscription Start Date"), fieldtype: "Date", reqd: 1,
-					default: response.message.slice(0, 7) + "-01",
-					description: __("First installation: {0}. Start Date defaults to the first day of the month and can be edited.",
-						[frappe.datetime.str_to_user(response.message)]),
-				},
-				{
-					fieldname: "months", label: __("Subscription Months"), fieldtype: "Int", reqd: 1,
-					default: Number(frm.doc.custom_advance_months) || 1,
-				},
-			],
-			primary_action_label: __("Get Charges"),
-			primary_action(values) {
-				if (!Number.isInteger(Number(values.months)) || values.months < 1 || values.months > 12) {
-					frappe.msgprint(__("Set Subscription Months between 1 and 12."));
-					return;
-				}
-				resolve(values);
-				dialog.hide();
-			},
+	let from_date = frm.doc.custom_billing_start_date;
+	const months = Number(frm.doc.custom_advance_months) || 1;
+	if (!Number.isInteger(months) || months < 1 || months > 12) {
+		frappe.msgprint(__("Set Subscription Months between 1 and 12 on the Sales Order."));
+		return null;
+	}
+	if (!from_date) {
+		const response = await frappe.call({
+			method: "fleet.custom_py.sales_order_advance.get_advance_start_date",
+			type: "POST",
+			args: { customer, vehicles: JSON.stringify(vehicles) },
 		});
-		dialog.$wrapper.on("hidden.bs.modal", () => resolve(null));
-		dialog.show();
-	});
+		if (!response.message) return null;
+		from_date = response.message.slice(0, 7) + "-01";
+	}
+	return { from_date, months };
 }
+
 
 async function add_installation_items(frm, items) {
 	let added = 0;

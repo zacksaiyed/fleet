@@ -1,0 +1,97 @@
+{
+ "doctype": "DocType",
+ "name": "Customer Subscription Rate",
+ "module": "Fleet",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_group",
+  "local1",
+  "local0",
+  "usd1",
+  "usd0",
+  "local_currency",
+  "usd_currency"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "label": "Item Group",
+   "options": "Item Group",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3,
+   "link_filters": "[[\"Item Group\", \"is_group\", \"=\", 0], [\"Item Group\", \"custom_is_subscription\", \"=\", 1]]"
+  },
+  {
+   "fieldname": "local1",
+   "fieldtype": "Currency",
+   "label": "LOCAL1 (ZMW)",
+   "default": "0",
+   "non_negative": 1,
+   "precision": "2",
+   "in_list_view": 1,
+   "columns": 1,
+   "options": "local_currency"
+  },
+  {
+   "fieldname": "local0",
+   "fieldtype": "Currency",
+   "label": "LOCAL0 (ZMW)",
+   "default": "0",
+   "non_negative": 1,
+   "precision": "2",
+   "in_list_view": 1,
+   "columns": 1,
+   "options": "local_currency"
+  },
+  {
+   "fieldname": "usd1",
+   "fieldtype": "Currency",
+   "label": "USD1 (USD)",
+   "default": "0",
+   "non_negative": 1,
+   "precision": "2",
+   "in_list_view": 1,
+   "columns": 1,
+   "options": "usd_currency"
+  },
+  {
+   "fieldname": "usd0",
+   "fieldtype": "Currency",
+   "label": "USD0 (USD)",
+   "default": "0",
+   "non_negative": 1,
+   "precision": "2",
+   "in_list_view": 1,
+   "columns": 1,
+   "options": "usd_currency"
+  },
+  {
+   "fieldname": "local_currency",
+   "fieldtype": "Link",
+   "label": "ZMW Currency",
+   "options": "Currency",
+   "default": "ZMW",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "usd_currency",
+   "fieldtype": "Link",
+   "label": "USD Currency",
+   "options": "Currency",
+   "default": "USD",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

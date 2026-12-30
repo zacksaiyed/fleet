@@ -3,7 +3,7 @@ from datetime import date
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.billing import _resolve_installation_rate
+from fleet.custom_py.billing import _resolve_installation_rate
 from fleet.billing.component_prices import refresh_customer_prices
 from fleet.patches.migrate_component_prices_to_item_group import assert_compatible_prices
 
@@ -75,6 +75,17 @@ class TestItemGroupComponentPricing(IntegrationTestCase):
         row = self.add_rate(rate=75)
         self.assertEqual(self.resolve(), 75)
         frappe.db.set_value("Customer Component Price", row.name, "customer_price", 0)
+        self.assertEqual(self.resolve(), 100)
+
+    def test_zero_customer_price_uses_table_default_before_selling_engine(self):
+        row = self.add_rate(rate=0)
+        frappe.db.set_value("Customer Component Price", row.name, "default_price", 250)
+        self.assertEqual(self.resolve(), 250)
+        self.assertEqual(self.resolve(currency="USD"), 12.5)
+
+    def test_zero_customer_and_table_default_fall_back_to_selling_engine(self):
+        row = self.add_rate(rate=0)
+        frappe.db.set_value("Customer Component Price", row.name, "default_price", 0)
         self.assertEqual(self.resolve(), 100)
 
     def test_rule_dates_and_disabled_rules_are_respected(self):

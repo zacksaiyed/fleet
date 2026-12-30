@@ -1325,7 +1325,7 @@ frappe.ui.form.on('Sales Invoice Item', {
         const old_final = flt(row.custom_final_rate);
         const ratio = old_original > 0 ? old_final / old_original : 1;
         const response = await frappe.call({
-            method: "fleet.api.billing.get_invoice_rate_code_price",
+            method: "fleet.custom_py.billing.get_invoice_rate_code_price",
             args: { invoice: frm.doc.name, item: row.name, rate_code },
         });
         if (row.custom_rate_code !== rate_code) return;
@@ -1848,7 +1848,7 @@ function render_advance_outstanding_summary(frm) {
     }
     const invoice = frm.doc.name;
     frappe.call({
-        method: "fleet.api.advance_outstanding.get_summary",
+        method: "fleet.custom_py.advance_outstanding.get_summary",
         type: "GET",
         args: { invoice },
         callback(response) {

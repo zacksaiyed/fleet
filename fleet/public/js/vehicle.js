@@ -43,7 +43,7 @@ frappe.ui.form.on('Vehicle Item', {
 		const row = locals[cdt][cdn];
 		if (row.status === 'Removed') {
 			if (!row.date_of_removal) {
-				frappe.model.set_value(cdt, cdn, 'date_of_removal', row.date || frappe.datetime.get_today());
+				frappe.model.set_value(cdt, cdn, 'date_of_removal', frappe.datetime.get_today());
 			}
 		} else if (row.status === 'Installed') {
 			if (!row.date_of_installation && !row.date) {

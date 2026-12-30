@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.billing import _configured_component_exchange_rate
+from fleet.custom_py.billing import _configured_component_exchange_rate
 
 
 class TestZMWComponentExchange(IntegrationTestCase):

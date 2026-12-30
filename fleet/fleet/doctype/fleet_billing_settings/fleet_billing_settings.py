@@ -2,8 +2,10 @@
 # For license information, please see license.txt
 
 import frappe
+from math import isfinite
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import flt
 
 
 class FleetBillingSettings(Document):
@@ -13,6 +15,9 @@ class FleetBillingSettings(Document):
 		self.validate_suspension_threshold_percent()
 		self.validate_vat_rate()
 		self.validate_item_type_rules()
+		from fleet.custom_py.subscription_rates import validate_customer_rates
+
+		validate_customer_rates(self, fieldname="subscription_rates")
 
 	def validate_default_advance_months(self):
 		if self.default_advance_months is None:
@@ -60,8 +65,16 @@ class FleetBillingSettings(Document):
 	def validate_item_type_rules(self):
 		seen = set()
 		for row in self.get("item_type_billing_rules", []):
+			if any(not isfinite(flt(row.get(field))) or flt(row.get(field)) < 0
+				for field in ("local1", "local0", "usd1", "usd0")):
+				frappe.throw(_("Subscription rates must be finite numbers greater than or equal to zero."))
 			if (row.item_type or "").casefold() in seen:
 				frappe.throw(_("Item Type {0} is listed more than once in billing rules.").format(row.item_type))
 			if frappe.db.get_value("Item Group", row.item_type, "is_group"):
 				frappe.throw(_("Billing rules must use a non-group Item Type: {0}.").format(row.item_type))
+			group = frappe.db.get_value("Item Group", row.item_type,
+				["custom_is_installation", "custom_is_subscription"], as_dict=True)
+			if group:
+				row.installation_charge = group.custom_is_installation
+				row.subscription_charge = group.custom_is_subscription
 			seen.add((row.item_type or "").casefold())

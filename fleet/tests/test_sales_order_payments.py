@@ -1,12 +1,47 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.sales_order_payments import enable_order_advance_allocation
+from fleet.custom_py.sales_order_payments import enable_order_advance_allocation
 
 
 class TestSalesOrderPayments(IntegrationTestCase):
+    def test_usd_invoice_advance_uses_receivable_currency_in_zmw_company(self):
+        from fleet.custom_py.sales_order_payments import allocate_generated_order_advances
+
+        previous_user = frappe.session.user
+        frappe.set_user("Administrator")
+        self.addCleanup(frappe.set_user, previous_user)
+        for account_currency, payment_amount in (("USD", 200), ("ZMW", 4000)):
+            with self.subTest(account_currency=account_currency):
+                key = "USD-ZMW-" + frappe.generate_hash(length=8)
+                frappe.get_doc({"doctype": "Company", "name": key, "company_name": key,
+                    "default_currency": "ZMW", "default_receivable_account": key}).db_insert()
+                frappe.get_doc({"doctype": "Account", "name": key, "account_name": key,
+                    "company": key, "account_type": "Receivable", "account_currency": account_currency}).db_insert()
+                frappe.get_doc({"doctype": "Customer", "name": key, "customer_name": key}).db_insert()
+                payment = frappe.get_doc({"doctype": "Payment Entry", "name": key, "docstatus": 1,
+                    "company": key, "payment_type": "Receive", "party_type": "Customer", "party": key,
+                    "paid_from": key, "paid_from_account_currency": account_currency,
+                    "source_exchange_rate": 20 if account_currency == "USD" else 1,
+                    "posting_date": "2026-01-01"})
+                payment.db_insert()
+                frappe.get_doc({"doctype": "Payment Entry Reference", "parent": key,
+                    "parenttype": "Payment Entry", "parentfield": "references", "reference_doctype": "Sales Order",
+                    "reference_name": key, "allocated_amount": payment_amount}).db_insert()
+                invoice = frappe.get_doc({"doctype": "Sales Invoice", "company": key, "customer": key,
+                    "currency": "USD", "company_currency": "ZMW", "party_account_currency": "ZMW",
+                    "debit_to": key, "conversion_rate": 20, "posting_date": "2026-01-01",
+                    "grand_total": 100, "base_grand_total": 2000,
+                    "items": [{"item_code": "GPS", "sales_order": key, "qty": 1, "rate": 100,
+                               "conversion_factor": 1, "stock_qty": 1}]})
+                allocate_generated_order_advances(invoice)
+                self.assertEqual(invoice.party_account_currency, account_currency)
+                self.assertEqual(len(invoice.advances), 1)
+                self.assertEqual(invoice.advances[0].allocated_amount, 100 if account_currency == "USD" else 2000)
+                self.assertEqual(invoice.outstanding_amount, 0)
+
     def test_subscription_uses_customer_rate_instead_of_order_item_rate(self):
-        from fleet.api.sales_order_payments import apply_customer_subscription_rates
+        from fleet.custom_py.sales_order_payments import apply_customer_subscription_rates
 
         key = "CUSTOMER-RATE-" + frappe.generate_hash(length=8)
         frappe.get_doc({"doctype": "Company", "name": key, "company_name": key,
@@ -73,7 +108,7 @@ class TestSalesOrderPayments(IntegrationTestCase):
         self.assertEqual(invoice.advances[0].allocated_amount, 100)
         invoice.set_advances()
         self.assertEqual(len(invoice.advances), 1)
-        from fleet.api.sales_order_payments import allocate_generated_order_advances
+        from fleet.custom_py.sales_order_payments import allocate_generated_order_advances
 
         invoice.conversion_rate = 1
         invoice.items[0].update({"item_code": "GPS", "qty": 1, "rate": 100,
@@ -86,7 +121,7 @@ class TestSalesOrderPayments(IntegrationTestCase):
         self.assertFalse(frappe.local.message_log)
 
     def test_generated_invoice_matches_paid_order_items_and_reserves_draft_links(self):
-        from fleet.api.sales_order_payments import link_generated_invoice_orders
+        from fleet.custom_py.sales_order_payments import link_generated_invoice_orders
 
         key = "MATCH-" + frappe.generate_hash(length=8)
         previous_user = frappe.session.user
@@ -123,7 +158,7 @@ class TestSalesOrderPayments(IntegrationTestCase):
         self.assertFalse(other.items[0].sales_order)
 
     def test_matching_requires_exact_month_vehicle_type_and_price(self):
-        from fleet.api.sales_order_payments import order_row_matches
+        from fleet.custom_py.sales_order_payments import order_row_matches
 
         source = frappe._dict(item_code="GPS", custom_vehicle="CAR", qty=1, rate=100,
             custom_is_subscription=1, custom_billing_month="2026-07-01",

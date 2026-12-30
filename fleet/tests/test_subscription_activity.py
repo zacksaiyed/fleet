@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from fleet.api.billing import _subscription_activity_decision
+from fleet.custom_py.billing import _subscription_activity_decision
 
 
 class TestSubscriptionActivity(unittest.TestCase):

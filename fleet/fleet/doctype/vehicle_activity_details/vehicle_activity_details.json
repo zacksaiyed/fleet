@@ -13,7 +13,8 @@
   "gps_item",
   "item",
   "classification",
-  "vehicle_activity"
+  "vehicle_activity",
+  "item_group"
  ],
  "fields": [
   {
@@ -47,15 +48,19 @@
    "fieldname": "gps_item",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "GPS Item",
+   "label": "Device Item",
    "options": "Item"
   },
   {
    "fieldname": "item",
    "fieldtype": "Link",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "label": "Signal SIM Item",
-   "options": "Item"
+   "options": "Item",
+   "hidden": 1,
+   "read_only": 1,
+   "print_hide": 1,
+   "report_hide": 1
   },
   {
    "fieldname": "vehicle_activity",
@@ -68,6 +73,14 @@
    "fieldtype": "Select",
    "label": "Classification",
    "options": "\nLocal\nCB",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "label": "Item Type",
    "read_only": 1,
    "in_list_view": 1
   }

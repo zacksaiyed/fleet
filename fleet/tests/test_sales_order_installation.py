@@ -3,7 +3,7 @@ import json
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from fleet.api.sales_order import (
+from fleet.custom_py.sales_order import (
     get_vehicle_installation_items, validate_installation_charges, validate_vehicle_customer,
 )
 

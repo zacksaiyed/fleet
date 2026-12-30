@@ -75,7 +75,14 @@ def _sync_vehicle_item_dates(row):
         elif row.date_of_installation and not row.date:
             row.date = row.date_of_installation
     elif row.status == "Removed":
-        row.date_of_removal = row.date_of_removal or row.date or frappe.utils.nowdate()
+        if not row.date_of_removal:
+            removal_date = frappe.utils.nowdate()
+            if row.date and row.has_value_changed("date") and (
+                not row.date_of_installation
+                or frappe.utils.getdate(row.date) != frappe.utils.getdate(row.date_of_installation)
+            ):
+                removal_date = row.date
+            row.date_of_removal = removal_date
 
 
 def update_vechile_status(doc):
@@ -197,7 +204,7 @@ def create_vehicle_classification_history(vehicle, customer, rows, effective_dat
             "vehicle_classification": classification,
             "item": item,
         }
-        if frappe.db.exists("Vehicle Classification History", filters):
+        if frappe.db.exists("Vehicle Classification History", {**filters, "device_item": ["is", "not set"]}):
             continue
 
         frappe.get_doc({
@@ -206,7 +213,7 @@ def create_vehicle_classification_history(vehicle, customer, rows, effective_dat
         }).insert(ignore_permissions=True)
 
         try:
-            from fleet.api.classification_scheduler import sync_single_vehicle_classification_log
+            from fleet.custom_py.classification_scheduler import sync_single_vehicle_classification_log
             sync_single_vehicle_classification_log(vehicle, row_effective_date)
         except Exception:
             frappe.log_error(frappe.get_traceback(), f"Failed to sync classification log for {vehicle}")
@@ -488,12 +495,15 @@ def on_update_vehicle(doc, _method=None):
     if not doc.custom_customer:
         return
 
-    from fleet.api.sim_activity import sync_sim_classification_changes
+    from fleet.custom_py.sim_activity import sync_sim_classification_changes
 
     new_rows = _get_classification_history_rows(doc)
     if new_rows:
         create_vehicle_classification_history(doc.name, doc.custom_customer, new_rows)
     sync_sim_classification_changes(doc)
+    from fleet.custom_py.device_classification_logs import sync_vehicle_device_changes
+
+    sync_vehicle_device_changes(doc)
     sync_gps_installation_status_logs(doc)
 
     if not _is_data_import(doc):

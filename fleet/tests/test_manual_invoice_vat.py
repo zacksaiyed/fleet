@@ -2,7 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, today
 
-from fleet.api.billing import WHITE_COMPANY, _create_sales_invoice_from_group
+from fleet.custom_py.billing import WHITE_COMPANY, _create_sales_invoice_from_group
 
 
 class TestManualInvoiceVAT(IntegrationTestCase):

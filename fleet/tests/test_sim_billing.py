@@ -2,7 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
-from fleet.api.billing import _collect_all_billing_items
+from fleet.custom_py.billing import _collect_all_billing_items
 
 
 class TestSIMBilling(IntegrationTestCase):
@@ -22,7 +22,7 @@ class TestSIMBilling(IntegrationTestCase):
         frappe.get_doc({"doctype": "Item Model", "name": self.model}).db_insert()
         self.sim = key + "-SIM"
         frappe.get_doc({"doctype": "Item", "name": self.sim, "item_code": self.sim,
-                        "item_name": key, "custom_item_type": "SIM", "custom_model": self.model, "stock_uom": "Nos"}).db_insert()
+                        "item_name": key, "custom_item_type": "SIM", "stock_uom": "Nos"}).db_insert()
         self.vehicle = frappe.get_doc({"doctype": "Vehicle", "name": key + "-VEH", "license_plate": key,
                                       "custom_customer": self.customer.name})
         self.vehicle.db_insert()

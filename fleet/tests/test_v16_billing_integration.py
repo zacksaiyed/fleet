@@ -4,7 +4,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
-from fleet.api.billing import get_subscription_rate
+from fleet.custom_py.billing import get_subscription_rate
 from fleet.api.dashboard_chat import get_all_technicians_summary
 from fleet.api.error_handling import handle_api_errors
 from fleet.custom_py.invoice_naming import autoname_sales_invoice

@@ -1,8 +1,1 @@
-// Copyright (c) 2026, XBarq Technologies and contributors
-// For license information, please see license.txt
-
-// frappe.ui.form.on("Fleet Billing Settings", {
-// 	refresh(frm) {
-
-// 	},
-// });
+// Form handlers are registered through hooks.py from public/js.
